@@ -1,0 +1,17 @@
+ELIX Studio 0.24 — prototype
+ELIX Studio est l'application ; ELIX est l'assistant à règles locales.
+Nouveauté : écran À propos indiquant les capacités et limites du prototype.
+
+Compilation : JDK 17, Android SDK 34, Gradle 8.7.
+Actions > APK Android > Run workflow. Après réussite, télécharger l'artefact
+ELIX-Studio-0.24-debug et extraire l'APK. APK debug réservé aux tests.
+
+Tests conseillés : importer une courte vidéo, découper et exporter ; créer un
+paysage, exporter en MP4 et lire le fichier. Vérifier le résultat sur appareil.
+Aucun modèle IA vidéo entraîné n'est intégré. Publication commerciale : signature et validation requises.
+
+0.21 : préréglages Matin, Rêve, Nuit ; réinitialisation masque aussi l’aperçu.
+0.22 : commande locale « Titre : Mon paysage » dans le champ de description du monde.
+0.23 : nom de l’artefact de compilation synchronisé ; suppression du fichier temporaire après enregistrement réussi ou annulation de la destination.
+0.24 : contrôle de fichier MP4 non vide avant sauvegarde ; message en cas d’annulation.
+Compilation et essais sur appareil non effectués ici.
