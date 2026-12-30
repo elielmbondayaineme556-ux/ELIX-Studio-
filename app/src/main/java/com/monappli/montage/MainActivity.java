@@ -1,0 +1,87 @@
+package com.monappli.montage;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Bundle;
+import android.graphics.Color;
+import android.view.View;
+import android.widget.*;
+import androidx.media3.common.MediaItem;
+import androidx.media3.transformer.*;
+import java.io.*;
+
+public class MainActivity extends Activity {
+    private LinearLayout page;
+    private VideoView video;
+    private EditText debut, fin, titre;
+    private CheckBox muet;
+    private Spinner theme, duree;
+    private TextView status;
+    private SceneView scene;
+    private Uri source;
+    private File resultat;
+    private Transformer transformer;
+    private boolean busy;
+    private int duration;
+    private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
+    private TextView label(String s){TextView t=new TextView(this);t.setText(s);t.setTextColor(Color.WHITE);t.setTextSize(18);page.addView(t);return t;}
+    private Button button(String s){Button b=new Button(this);b.setText(s);page.addView(b);return b;}
+    private EditText field(String hint){EditText e=new EditText(this);e.setHint(hint);e.setTextColor(Color.WHITE);page.addView(e);return e;}
+    private Spinner spinner(String[] values){Spinner s=new Spinner(this);s.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,values));page.addView(s);return s;}
+    @Override public void onCreate(Bundle b){
+        super.onCreate(b);
+        ScrollView scroll=new ScrollView(this);scroll.setBackgroundColor(0xff101421);
+        page=new LinearLayout(this);page.setOrientation(LinearLayout.VERTICAL);page.setPadding(dp(16),dp(16),dp(16),dp(16));scroll.addView(page);setContentView(scroll);
+        label("ELIX Studio — prototype 0.24");
+        label("Montage vidéo");
+        button("Importer une vidéo").setOnClickListener(v->{if(busy)return;Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("video/*");startActivityForResult(i,1);});
+        video=new VideoView(this);page.addView(video,new LinearLayout.LayoutParams(-1,dp(200)));
+        debut=field("Début en secondes");debut.setInputType(2);debut.setText("0");
+        fin=field("Fin en secondes");fin.setInputType(2);
+        video.setOnPreparedListener(p->{duration=p.getDuration();fin.setText(""+((duration+999)/1000));});
+        button("Lecture / pause").setOnClickListener(v->{if(video.isPlaying())video.pause();else video.start();});
+        muet=new CheckBox(this);muet.setText("Retirer le son");muet.setTextColor(Color.WHITE);page.addView(muet);
+        button("Exporter le montage").setOnClickListener(v->couper());
+        label("Monde animé — paysages procéduraux");
+        theme=spinner(new String[]{"Prairie","Coucher de soleil","Nuit"});
+        titre=field("Titre du paysage");
+        duree=spinner(new String[]{"3 secondes","5 secondes","10 secondes"});duree.setSelection(1);
+        scene=new SceneView(this);scene.setVisibility(View.GONE);page.addView(scene,new LinearLayout.LayoutParams(-1,dp(200)));
+        button("Aperçu du paysage").setOnClickListener(v->{scene.setThemeIndex(theme.getSelectedItemPosition());scene.setCaption(titre.getText().toString());scene.setVisibility(View.VISIBLE);});
+        button("Exporter le paysage MP4").setOnClickListener(v->exportScene());
+        status=label("Prototype local, sans modèle vidéo entraîné.");
+    }
+    private void couper(){
+        if(busy)return;
+        if(source==null||duration<=0){status.setText("Importe une vidéo lisible.");return;}
+        try{
+            long start=Long.parseLong(debut.getText().toString())*1000L,end=Math.min(Long.parseLong(fin.getText().toString())*1000L,duration);
+            if(start<0||end<=start)throw new IllegalArgumentException("Repères invalides");
+            MediaItem item=new MediaItem.Builder().setUri(source).setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder().setStartPositionMs(start).setEndPositionMs(end).build()).build();
+            EditedMediaItem edit=new EditedMediaItem.Builder(item).setRemoveAudio(muet.isChecked()).build();
+            resultat=new File(getCacheDir(),"montage_"+System.currentTimeMillis()+".mp4");busy=true;status.setText("Export en cours…");video.pause();
+            transformer=new Transformer.Builder(this).addListener(new Transformer.Listener(){
+                @Override public void onCompleted(Composition c,ExportResult r){busy=false;transformer=null;save();}
+                @Override public void onError(Composition c,ExportResult r,ExportException e){busy=false;transformer=null;status.setText("Erreur : "+e.getMessage());}
+            }).build();
+            transformer.start(edit,resultat.getAbsolutePath());
+        }catch(Exception e){busy=false;status.setText("Erreur : "+e.getMessage());}
+    }
+    private void exportScene(){
+        if(busy)return;
+        int t=theme.getSelectedItemPosition(), seconds=new int[]{3,5,10}[duree.getSelectedItemPosition()];
+        String caption=titre.getText().toString();
+        File file=new File(getCacheDir(),"scene_"+System.currentTimeMillis()+".mp4");
+        busy=true;status.setText("Création du paysage…");
+        new Thread(()->{try{SceneExporter.export(getApplicationContext(),t,caption,seconds,0,1f,file);runOnUiThread(()->{busy=false;resultat=file;if(!isDestroyed())save();});}catch(Exception e){runOnUiThread(()->{busy=false;status.setText("Erreur : "+e.getMessage());});}}).start();
+    }
+    private void save(){if(resultat==null||!resultat.isFile()||resultat.length()==0){status.setText("Export vide.");return;}Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("video/mp4");i.putExtra(Intent.EXTRA_TITLE,"ELIX_video.mp4");startActivityForResult(i,2);}
+    @Override protected void onActivityResult(int code,int ok,Intent data){
+        super.onActivityResult(code,ok,data);
+        if(ok!=RESULT_OK||data==null||data.getData()==null){if(code==2&&resultat!=null){resultat.delete();resultat=null;}return;}
+        if(code==1){source=data.getData();duration=0;video.setVideoURI(source);video.start();}
+        if(code==2){File f=resultat;Uri dest=data.getData();status.setText("Enregistrement…");new Thread(()->{try(InputStream in=new FileInputStream(f);OutputStream out=getContentResolver().openOutputStream(dest)){if(out==null)throw new IOException("Destination inaccessible");byte[] buf=new byte[65536];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);f.delete();runOnUiThread(()->status.setText("Vidéo enregistrée."));}catch(Exception e){runOnUiThread(()->status.setText("Erreur : "+e.getMessage()));}}).start();}
+    }
+    @Override protected void onDestroy(){if(transformer!=null)transformer.cancel();super.onDestroy();}
+}
