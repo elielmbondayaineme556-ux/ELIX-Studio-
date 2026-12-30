@@ -21,6 +21,19 @@ public class MainActivity extends Activity {
     private SeekBar seek;
     private boolean dragging;
     private int inMs, outMs;
+    private RangeView range;
+    private class RangeView extends View {
+        private final android.graphics.Paint paint=new android.graphics.Paint(1);
+        RangeView(){super(MainActivity.this);setContentDescription("Plage de montage sélectionnée");}
+        @Override protected void onDraw(android.graphics.Canvas canvas){
+            float w=getWidth(),h=getHeight(),y=h/2f;
+            paint.setColor(0xff394052);canvas.drawRoundRect(0,y-dp(4),w,y+dp(4),dp(4),dp(4),paint);
+            if(duration<=0)return;
+            float a=w*Math.max(0,Math.min(1,inMs/(float)duration)),b=w*Math.max(0,Math.min(1,outMs/(float)duration));
+            paint.setColor(0xff56c9ff);canvas.drawRoundRect(a,y-dp(4),b,y+dp(4),dp(4),dp(4),paint);
+            canvas.drawCircle(a,y,dp(6),paint);canvas.drawCircle(b,y,dp(6),paint);
+        }
+    }
     private SceneView scene;
     private Uri source;
     private File resultat;
@@ -44,12 +57,13 @@ public class MainActivity extends Activity {
         fin=field("Fin en secondes");fin.setInputType(2);
         position=label("Position : 0 s");
         seek=new SeekBar(this);page.addView(seek);
+        range=new RangeView();page.addView(range,new LinearLayout.LayoutParams(-1,dp(28)));
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             public void onStartTrackingTouch(SeekBar s){dragging=true;}
             public void onStopTrackingTouch(SeekBar s){video.seekTo(s.getProgress());dragging=false;}
             public void onProgressChanged(SeekBar s,int p,boolean user){if(user)position.setText("Position : "+(p/1000)+" s");}
         });
-        video.setOnPreparedListener(p->{duration=p.getDuration();inMs=0;outMs=duration;fin.setText(""+((duration+999)/1000));seek.setMax(Math.max(1,duration));});
+        video.setOnPreparedListener(p->{duration=p.getDuration();inMs=0;outMs=duration;fin.setText(""+((duration+999)/1000));seek.setMax(Math.max(1,duration));range.invalidate();});
         video.setOnErrorListener((p,what,extra)->{status.setText("Lecture impossible pour ce format vidéo.");return true;});
         seek.post(new Runnable(){public void run(){if(isFinishing()||isDestroyed())return;if(!dragging&&duration>0){int p=video.getCurrentPosition();seek.setProgress(p);position.setText("Position : "+(p/1000)+" / "+((duration+999)/1000)+" s");}seek.postDelayed(this,500);}});
         button("Marquer le début ici").setOnClickListener(v->{if(duration>0){inMs=video.getCurrentPosition();if(inMs>=outMs)outMs=duration;updateMarks();}});
@@ -67,12 +81,13 @@ public class MainActivity extends Activity {
         button("Exporter le paysage MP4").setOnClickListener(v->exportScene());
         status=label("Prototype local, sans modèle vidéo entraîné.");
     }
-    private void updateMarks(){debut.setText(""+(inMs/1000));fin.setText(""+((outMs+999)/1000));status.setText("Sélection : "+(inMs/1000)+" à "+((outMs+999)/1000)+" s.");}
+    private void updateMarks(){range.invalidate();debut.setText(""+(inMs/1000));fin.setText(""+((outMs+999)/1000));status.setText("Sélection : "+(inMs/1000)+" à "+((outMs+999)/1000)+" s.");}
     private void couper(){
         if(busy)return;
         if(source==null||duration<=0){status.setText("Importe une vidéo lisible.");return;}
         try{
             long start=Long.parseLong(debut.getText().toString())*1000L,end=Math.min(Long.parseLong(fin.getText().toString())*1000L,duration);
+            if(debut.getText().toString().equals(""+(inMs/1000)) && fin.getText().toString().equals(""+((outMs+999)/1000))){start=inMs;end=outMs;}
             if(start<0||end<=start)throw new IllegalArgumentException("Repères invalides");
             MediaItem item=new MediaItem.Builder().setUri(source).setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder().setStartPositionMs(start).setEndPositionMs(end).build()).build();
             EditedMediaItem edit=new EditedMediaItem.Builder(item).setRemoveAudio(muet.isChecked()).build();
@@ -96,7 +111,7 @@ public class MainActivity extends Activity {
     @Override protected void onActivityResult(int code,int ok,Intent data){
         super.onActivityResult(code,ok,data);
         if(ok!=RESULT_OK||data==null||data.getData()==null){if(code==2&&resultat!=null){resultat.delete();resultat=null;}return;}
-        if(code==1){source=data.getData();duration=0;seek.setProgress(0);debut.setText("0");fin.setText("");video.setVideoURI(source);video.start();}
+        if(code==1){source=data.getData();duration=0;inMs=0;outMs=0;range.invalidate();seek.setProgress(0);debut.setText("0");fin.setText("");video.setVideoURI(source);video.start();}
         if(code==2){File f=resultat;Uri dest=data.getData();status.setText("Enregistrement…");new Thread(()->{try(InputStream in=new FileInputStream(f);OutputStream out=getContentResolver().openOutputStream(dest)){if(out==null)throw new IOException("Destination inaccessible");byte[] buf=new byte[65536];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);f.delete();runOnUiThread(()->status.setText("Vidéo enregistrée."));}catch(Exception e){runOnUiThread(()->status.setText("Erreur : "+e.getMessage()));}}).start();}
     }
     @Override protected void onDestroy(){if(transformer!=null)transformer.cancel();super.onDestroy();}
