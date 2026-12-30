@@ -24,7 +24,31 @@ public class MainActivity extends Activity {
     private RangeView range;
     private class RangeView extends View {
         private final android.graphics.Paint paint=new android.graphics.Paint(1);
-        RangeView(){super(MainActivity.this);setContentDescription("Plage de montage sélectionnée");}
+        RangeView(){super(MainActivity.this);setContentDescription("Plage de montage sélectionnée : glisser les repères de début et de fin");}
+        private int active;
+        private void move(float x){
+            if(duration<=0||getWidth()<=0)return;
+            int p=Math.round(Math.max(0f,Math.min(1f,x/getWidth()))*duration);
+            if(active==1)inMs=Math.max(0,Math.min(p,outMs-1));
+            if(active==2)outMs=Math.min(duration,Math.max(p,inMs+1));
+            updateMarks();
+        }
+        @Override public boolean onTouchEvent(android.view.MotionEvent e){
+            if(duration<=0||busy||getWidth()<=0)return false;
+            float x=e.getX(),a=getWidth()*inMs/(float)duration,b=getWidth()*outMs/(float)duration;
+            switch(e.getActionMasked()){
+                case android.view.MotionEvent.ACTION_DOWN:
+                    active=Math.abs(x-a)<=Math.abs(x-b)?1:2;
+                    getParent().requestDisallowInterceptTouchEvent(true);
+                    move(x);return true;
+                case android.view.MotionEvent.ACTION_MOVE: move(x);return true;
+                case android.view.MotionEvent.ACTION_UP:
+                    move(x);
+                case android.view.MotionEvent.ACTION_CANCEL:
+                    active=0;getParent().requestDisallowInterceptTouchEvent(false);return true;
+                default:return true;
+            }
+        }
         @Override protected void onDraw(android.graphics.Canvas canvas){
             float w=getWidth(),h=getHeight(),y=h/2f;
             paint.setColor(0xff394052);canvas.drawRoundRect(0,y-dp(4),w,y+dp(4),dp(4),dp(4),paint);
