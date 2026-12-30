@@ -20,6 +20,7 @@ public class MainActivity extends Activity {
     private TextView status, position;
     private SeekBar seek;
     private boolean dragging;
+    private int inMs, outMs;
     private SceneView scene;
     private Uri source;
     private File resultat;
@@ -48,9 +49,12 @@ public class MainActivity extends Activity {
             public void onStopTrackingTouch(SeekBar s){video.seekTo(s.getProgress());dragging=false;}
             public void onProgressChanged(SeekBar s,int p,boolean user){if(user)position.setText("Position : "+(p/1000)+" s");}
         });
-        video.setOnPreparedListener(p->{duration=p.getDuration();fin.setText(""+((duration+999)/1000));seek.setMax(Math.max(1,duration));});
+        video.setOnPreparedListener(p->{duration=p.getDuration();inMs=0;outMs=duration;fin.setText(""+((duration+999)/1000));seek.setMax(Math.max(1,duration));});
         video.setOnErrorListener((p,what,extra)->{status.setText("Lecture impossible pour ce format vidéo.");return true;});
         seek.post(new Runnable(){public void run(){if(isFinishing()||isDestroyed())return;if(!dragging&&duration>0){int p=video.getCurrentPosition();seek.setProgress(p);position.setText("Position : "+(p/1000)+" / "+((duration+999)/1000)+" s");}seek.postDelayed(this,500);}});
+        button("Marquer le début ici").setOnClickListener(v->{if(duration>0){inMs=video.getCurrentPosition();if(inMs>=outMs)outMs=duration;updateMarks();}});
+        button("Marquer la fin ici").setOnClickListener(v->{if(duration>0){int p=video.getCurrentPosition();if(p>inMs){outMs=p;updateMarks();}else status.setText("La fin doit suivre le début.");}});
+        button("Réinitialiser les repères").setOnClickListener(v->{if(duration>0){inMs=0;outMs=duration;updateMarks();}});
         button("Lecture / pause").setOnClickListener(v->{if(video.isPlaying())video.pause();else video.start();});
         muet=new CheckBox(this);muet.setText("Retirer le son");muet.setTextColor(Color.WHITE);page.addView(muet);
         button("Exporter le montage").setOnClickListener(v->couper());
@@ -63,6 +67,7 @@ public class MainActivity extends Activity {
         button("Exporter le paysage MP4").setOnClickListener(v->exportScene());
         status=label("Prototype local, sans modèle vidéo entraîné.");
     }
+    private void updateMarks(){debut.setText(""+(inMs/1000));fin.setText(""+((outMs+999)/1000));status.setText("Sélection : "+(inMs/1000)+" à "+((outMs+999)/1000)+" s.");}
     private void couper(){
         if(busy)return;
         if(source==null||duration<=0){status.setText("Importe une vidéo lisible.");return;}
