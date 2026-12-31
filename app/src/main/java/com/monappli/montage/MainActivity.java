@@ -10,6 +10,8 @@ import android.widget.*;
 import androidx.media3.common.MediaItem;
 import androidx.media3.transformer.*;
 import java.io.*;
+import java.util.ArrayList;
+import java.util.List;
 
 public class MainActivity extends Activity {
     private LinearLayout page;
@@ -23,6 +25,10 @@ public class MainActivity extends Activity {
     private boolean previewSelection;
     private int inMs, outMs;
     private RangeView range;
+    private final ArrayList<Uri> clips=new ArrayList<>();
+    private ArrayAdapter<String> clipAdapter;
+    private ListView clipList;
+    private int selectedClip=-1;
     private class RangeView extends View {
         private final android.graphics.Paint paint=new android.graphics.Paint(1);
         RangeView(){super(MainActivity.this);setContentDescription("Plage de montage sélectionnée : glisser les repères de début et de fin");}
@@ -76,7 +82,13 @@ public class MainActivity extends Activity {
         page=new LinearLayout(this);page.setOrientation(LinearLayout.VERTICAL);page.setPadding(dp(16),dp(16),dp(16),dp(16));scroll.addView(page);setContentView(scroll);
         label("ELIX Studio — prototype 0.24");
         label("Montage vidéo");
-        button("Importer une vidéo").setOnClickListener(v->{if(busy)return;Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("video/*");startActivityForResult(i,1);});
+        button("Importer une ou plusieurs vidéos").setOnClickListener(v->{if(busy)return;Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("video/*");i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);startActivityForResult(i,1);});
+        label("Clips du projet — touche un clip pour le prévisualiser");
+        clipList=new ListView(this);clipAdapter=new ArrayAdapter<String>(this,android.R.layout.simple_list_item_activated_1,new ArrayList<>());clipList.setAdapter(clipAdapter);page.addView(clipList,new LinearLayout.LayoutParams(-1,dp(120)));
+        clipList.setOnItemClickListener((parent,view,index,id)->selectClip(index));
+        button("Monter le clip sélectionné").setOnClickListener(v->moveClip(-1));
+        button("Descendre le clip sélectionné").setOnClickListener(v->moveClip(1));
+        button("Retirer le clip sélectionné").setOnClickListener(v->removeSelectedClip());
         video=new VideoView(this);page.addView(video,new LinearLayout.LayoutParams(-1,dp(200)));
         debut=field("Début en secondes");debut.setInputType(2);debut.setText("0");
         fin=field("Fin en secondes");fin.setInputType(2);
@@ -111,6 +123,28 @@ public class MainActivity extends Activity {
         button("Exporter le paysage MP4").setOnClickListener(v->exportScene());
         status=label("Prototype local, sans modèle vidéo entraîné.");
     }
+    private void refreshClipList(){
+        if(clipAdapter==null)return;clipAdapter.clear();for(int i=0;i<clips.size();i++){String name=clips.get(i).getLastPathSegment();clipAdapter.add((i+1)+". "+(name==null?"Vidéo":name)+(i==selectedClip?"  • sélectionné":""));}clipAdapter.notifyDataSetChanged();
+    }
+    private void selectClip(int index){
+        if(index<0||index>=clips.size()||busy)return;selectedClip=index;source=clips.get(index);previewSelection=false;duration=0;inMs=0;outMs=0;range.invalidate();seek.setProgress(0);debut.setText("0");fin.setText("");refreshClipList();video.setVideoURI(source);video.start();status.setText("Clip "+(index+1)+" sélectionné.");
+    }
+    private void moveClip(int delta){
+        int target=selectedClip+delta;if(selectedClip<0||target<0||target>=clips.size()||busy)return;Uri u=clips.remove(selectedClip);clips.add(target,u);selectedClip=target;refreshClipList();clipList.setItemChecked(target,true);status.setText("Ordre des clips modifié.");
+    }
+    private void removeSelectedClip(){
+        if(selectedClip<0||selectedClip>=clips.size()||busy)return;clips.remove(selectedClip);selectedClip=-1;source=null;duration=0;inMs=0;outMs=0;video.stopPlayback();range.invalidate();seek.setProgress(0);debut.setText("0");fin.setText("");refreshClipList();if(!clips.isEmpty())selectClip(Math.min(clips.size()-1,0));else status.setText("Liste des clips vide.");
+    }
+    private void exportComposition(){
+        try{List<EditedMediaItem> items=new ArrayList<>();for(Uri uri:clips){MediaItem media=MediaItem.fromUri(uri);items.add(new EditedMediaItem.Builder(media).setRemoveAudio(muet.isChecked()).build());}
+            EditedMediaItemSequence sequence=EditedMediaItemSequence.withAudioAndVideoFrom(items);Composition composition=new Composition.Builder(sequence).build();
+            resultat=new File(getCacheDir(),"montage_multi_"+System.currentTimeMillis()+".mp4");busy=true;previewSelection=false;video.pause();status.setText("Assemblage de "+clips.size()+" clips en cours…");
+            transformer=new Transformer.Builder(this).addListener(new Transformer.Listener(){
+                @Override public void onCompleted(Composition c,ExportResult r){busy=false;transformer=null;save();}
+                @Override public void onError(Composition c,ExportResult r,ExportException e){busy=false;transformer=null;status.setText("Erreur d’assemblage : "+e.getMessage());}
+            }).build();transformer.start(composition,resultat.getAbsolutePath());
+        }catch(Exception e){busy=false;status.setText("Impossible d’assembler les clips : "+e.getMessage());}
+    }
     private void seekBy(int delta){
         if(duration<=0||busy)return;
         previewSelection=false;
@@ -121,6 +155,7 @@ public class MainActivity extends Activity {
     private void updateMarks(){previewSelection=false;range.invalidate();debut.setText(""+(inMs/1000));fin.setText(""+((outMs+999)/1000));status.setText("Sélection : "+(inMs/1000)+" à "+((outMs+999)/1000)+" s.");}
     private void couper(){
         if(busy)return;
+        if(clips.size()>1){exportComposition();return;}
         if(source==null||duration<=0){status.setText("Importe une vidéo lisible.");return;}
         try{
             long start=Long.parseLong(debut.getText().toString())*1000L,end=Math.min(Long.parseLong(fin.getText().toString())*1000L,duration);
@@ -148,7 +183,7 @@ public class MainActivity extends Activity {
     @Override protected void onActivityResult(int code,int ok,Intent data){
         super.onActivityResult(code,ok,data);
         if(ok!=RESULT_OK||data==null||data.getData()==null){if(code==2&&resultat!=null){resultat.delete();resultat=null;}return;}
-        if(code==1){previewSelection=false;source=data.getData();duration=0;inMs=0;outMs=0;range.invalidate();seek.setProgress(0);debut.setText("0");fin.setText("");video.setVideoURI(source);video.start();}
+        if(code==1){previewSelection=false;clips.clear();selectedClip=-1;android.content.ClipData picked=data.getClipData();try{if(picked!=null){for(int n=0;n<picked.getItemCount();n++){Uri u=picked.getItemAt(n).getUri();getContentResolver().takePersistableUriPermission(u,Intent.FLAG_GRANT_READ_URI_PERMISSION);if(!clips.contains(u))clips.add(u);}}else{Uri u=data.getData();getContentResolver().takePersistableUriPermission(u,Intent.FLAG_GRANT_READ_URI_PERMISSION);clips.add(u);}}catch(Exception ignored){}refreshClipList();if(!clips.isEmpty())selectClip(0);}
         if(code==2){File f=resultat;Uri dest=data.getData();status.setText("Enregistrement…");new Thread(()->{try(InputStream in=new FileInputStream(f);OutputStream out=getContentResolver().openOutputStream(dest)){if(out==null)throw new IOException("Destination inaccessible");byte[] buf=new byte[65536];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);f.delete();runOnUiThread(()->status.setText("Vidéo enregistrée."));}catch(Exception e){runOnUiThread(()->status.setText("Erreur : "+e.getMessage()));}}).start();}
     }
     @Override protected void onDestroy(){if(transformer!=null)transformer.cancel();super.onDestroy();}
