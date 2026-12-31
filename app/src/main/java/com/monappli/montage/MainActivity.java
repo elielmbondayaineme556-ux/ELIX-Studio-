@@ -137,7 +137,7 @@ public class MainActivity extends Activity {
     }
     private void exportComposition(){
         try{List<EditedMediaItem> items=new ArrayList<>();for(Uri uri:clips){MediaItem media=MediaItem.fromUri(uri);items.add(new EditedMediaItem.Builder(media).setRemoveAudio(muet.isChecked()).build());}
-            EditedMediaItemSequence sequence=EditedMediaItemSequence.withAudioAndVideoFrom(items);Composition composition=new Composition.Builder(sequence).build();
+            EditedMediaItemSequence sequence=new EditedMediaItemSequence.Builder(items).build();Composition composition=new Composition.Builder(sequence).build();
             resultat=new File(getCacheDir(),"montage_multi_"+System.currentTimeMillis()+".mp4");busy=true;previewSelection=false;video.pause();status.setText("Assemblage de "+clips.size()+" clips en cours…");
             transformer=new Transformer.Builder(this).addListener(new Transformer.Listener(){
                 @Override public void onCompleted(Composition c,ExportResult r){busy=false;transformer=null;save();}
