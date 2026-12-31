@@ -3,6 +3,7 @@ package com.monappli.montage;
 import android.app.Activity;
 import android.content.Intent;
 import android.net.Uri;
+import android.media.MediaMetadataRetriever;
 import android.os.Bundle;
 import android.graphics.Color;
 import android.view.View;
@@ -26,6 +27,9 @@ public class MainActivity extends Activity {
     private int inMs, outMs;
     private RangeView range;
     private final ArrayList<Uri> clips=new ArrayList<>();
+    private final ArrayList<Integer> clipStarts=new ArrayList<>();
+    private final ArrayList<Integer> clipEnds=new ArrayList<>();
+    private final ArrayList<Integer> clipDurations=new ArrayList<>();
     private ArrayAdapter<String> clipAdapter;
     private ListView clipList;
     private int selectedClip=-1;
@@ -100,7 +104,7 @@ public class MainActivity extends Activity {
             public void onStopTrackingTouch(SeekBar s){video.seekTo(s.getProgress());dragging=false;}
             public void onProgressChanged(SeekBar s,int p,boolean user){if(user)position.setText("Position : "+(p/1000)+" s");}
         });
-        video.setOnPreparedListener(p->{duration=p.getDuration();inMs=0;outMs=duration;fin.setText(""+((duration+999)/1000));seek.setMax(Math.max(1,duration));range.invalidate();});
+        video.setOnPreparedListener(p->{duration=p.getDuration();if(selectedClip>=0&&selectedClip<clips.size()){clipDurations.set(selectedClip,duration);inMs=Math.max(0,Math.min(clipStarts.get(selectedClip),duration));int savedEnd=clipEnds.get(selectedClip);outMs=savedEnd>inMs?Math.min(savedEnd,duration):duration;}else{inMs=0;outMs=duration;}debut.setText(""+(inMs/1000));fin.setText(""+((outMs+999)/1000));seek.setMax(Math.max(1,duration));range.invalidate();});
         video.setOnErrorListener((p,what,extra)->{status.setText("Lecture impossible pour ce format vidéo.");return true;});
         seek.post(new Runnable(){public void run(){if(isFinishing()||isDestroyed())return;if(!dragging&&duration>0){int p=video.getCurrentPosition();if(previewSelection&&p>=outMs){previewSelection=false;video.pause();video.seekTo(outMs);p=outMs;}seek.setProgress(p);position.setText("Position : "+(p/1000)+" / "+((duration+999)/1000)+" s");}seek.postDelayed(this,500);}});
         button("Marquer le début ici").setOnClickListener(v->{if(duration>0){inMs=video.getCurrentPosition();if(inMs>=outMs)outMs=duration;updateMarks();}});
@@ -127,16 +131,18 @@ public class MainActivity extends Activity {
         if(clipAdapter==null)return;clipAdapter.clear();for(int i=0;i<clips.size();i++){String name=clips.get(i).getLastPathSegment();clipAdapter.add((i+1)+". "+(name==null?"Vidéo":name)+(i==selectedClip?"  • sélectionné":""));}clipAdapter.notifyDataSetChanged();
     }
     private void selectClip(int index){
-        if(index<0||index>=clips.size()||busy)return;selectedClip=index;source=clips.get(index);previewSelection=false;duration=0;inMs=0;outMs=0;range.invalidate();seek.setProgress(0);debut.setText("0");fin.setText("");refreshClipList();video.setVideoURI(source);video.start();status.setText("Clip "+(index+1)+" sélectionné.");
+        if(index<0||index>=clips.size()||busy)return;saveCurrentClipRange();selectedClip=index;source=clips.get(index);previewSelection=false;duration=0;inMs=clipStarts.get(index);outMs=clipEnds.get(index);range.invalidate();seek.setProgress(0);debut.setText(""+(inMs/1000));fin.setText(outMs>0?""+((outMs+999)/1000):"");refreshClipList();video.setVideoURI(source);video.start();status.setText("Clip "+(index+1)+" sélectionné : règle ses points de début et de fin.");
     }
+    private void saveCurrentClipRange(){if(selectedClip>=0&&selectedClip<clips.size()&&duration>0){clipStarts.set(selectedClip,inMs);clipEnds.set(selectedClip,outMs);clipDurations.set(selectedClip,duration);}}
     private void moveClip(int delta){
-        int target=selectedClip+delta;if(selectedClip<0||target<0||target>=clips.size()||busy)return;Uri u=clips.remove(selectedClip);clips.add(target,u);selectedClip=target;refreshClipList();clipList.setItemChecked(target,true);status.setText("Ordre des clips modifié.");
+        int target=selectedClip+delta;if(selectedClip<0||target<0||target>=clips.size()||busy)return;Uri u=clips.remove(selectedClip);clips.add(target,u);int a=clipStarts.remove(selectedClip),b=clipEnds.remove(selectedClip),d=clipDurations.remove(selectedClip);clipStarts.add(target,a);clipEnds.add(target,b);clipDurations.add(target,d);selectedClip=target;refreshClipList();clipList.setItemChecked(target,true);status.setText("Ordre des clips modifié.");
     }
     private void removeSelectedClip(){
-        if(selectedClip<0||selectedClip>=clips.size()||busy)return;clips.remove(selectedClip);selectedClip=-1;source=null;duration=0;inMs=0;outMs=0;video.stopPlayback();range.invalidate();seek.setProgress(0);debut.setText("0");fin.setText("");refreshClipList();if(!clips.isEmpty())selectClip(Math.min(clips.size()-1,0));else status.setText("Liste des clips vide.");
+        if(selectedClip<0||selectedClip>=clips.size()||busy)return;clips.remove(selectedClip);clipStarts.remove(selectedClip);clipEnds.remove(selectedClip);clipDurations.remove(selectedClip);selectedClip=-1;source=null;duration=0;inMs=0;outMs=0;video.stopPlayback();range.invalidate();seek.setProgress(0);debut.setText("0");fin.setText("");refreshClipList();if(!clips.isEmpty())selectClip(Math.min(clips.size()-1,0));else status.setText("Liste des clips vide.");
     }
+    private int readDuration(Uri uri)throws IOException{MediaMetadataRetriever retriever=new MediaMetadataRetriever();try{retriever.setDataSource(this,uri);String value=retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);if(value==null)throw new IOException("Durée inconnue");return Integer.parseInt(value);}catch(RuntimeException e){throw new IOException("Impossible de lire la durée du clip",e);}finally{try{retriever.release();}catch(RuntimeException ignored){}}}
     private void exportComposition(){
-        try{List<EditedMediaItem> items=new ArrayList<>();for(Uri uri:clips){MediaItem media=MediaItem.fromUri(uri);items.add(new EditedMediaItem.Builder(media).setRemoveAudio(muet.isChecked()).build());}
+        try{saveCurrentClipRange();List<EditedMediaItem> items=new ArrayList<>();for(int i=0;i<clips.size();i++){Uri uri=clips.get(i);int clipDuration=clipDurations.get(i);if(clipDuration<=0)clipDuration=readDuration(uri);int start=Math.max(0,Math.min(clipStarts.get(i),clipDuration));int end=clipEnds.get(i)>start?Math.min(clipEnds.get(i),clipDuration):clipDuration;if(end<=start)throw new IllegalArgumentException("Plage invalide pour le clip "+(i+1));MediaItem media=new MediaItem.Builder().setUri(uri).setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder().setStartPositionMs(start).setEndPositionMs(end).build()).build();items.add(new EditedMediaItem.Builder(media).setRemoveAudio(muet.isChecked()).build());}
             EditedMediaItemSequence sequence=new EditedMediaItemSequence.Builder(items).build();Composition composition=new Composition.Builder(sequence).build();
             resultat=new File(getCacheDir(),"montage_multi_"+System.currentTimeMillis()+".mp4");busy=true;previewSelection=false;video.pause();status.setText("Assemblage de "+clips.size()+" clips en cours…");
             transformer=new Transformer.Builder(this).addListener(new Transformer.Listener(){
@@ -152,7 +158,7 @@ public class MainActivity extends Activity {
         video.seekTo(target);seek.setProgress(target);
         position.setText("Position : "+(target/1000.0)+" / "+(duration/1000.0)+" s");
     }
-    private void updateMarks(){previewSelection=false;range.invalidate();debut.setText(""+(inMs/1000));fin.setText(""+((outMs+999)/1000));status.setText("Sélection : "+(inMs/1000)+" à "+((outMs+999)/1000)+" s.");}
+    private void updateMarks(){previewSelection=false;saveCurrentClipRange();range.invalidate();debut.setText(""+(inMs/1000));fin.setText(""+((outMs+999)/1000));status.setText("Sélection : "+(inMs/1000)+" à "+((outMs+999)/1000)+" s.");}
     private void couper(){
         if(busy)return;
         if(clips.size()>1){exportComposition();return;}
@@ -182,8 +188,8 @@ public class MainActivity extends Activity {
     private void save(){if(resultat==null||!resultat.isFile()||resultat.length()==0){status.setText("Export vide.");return;}Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("video/mp4");i.putExtra(Intent.EXTRA_TITLE,"ELIX_video.mp4");startActivityForResult(i,2);}
     @Override protected void onActivityResult(int code,int ok,Intent data){
         super.onActivityResult(code,ok,data);
-        if(ok!=RESULT_OK||data==null||data.getData()==null){if(code==2&&resultat!=null){resultat.delete();resultat=null;}return;}
-        if(code==1){previewSelection=false;clips.clear();selectedClip=-1;android.content.ClipData picked=data.getClipData();try{if(picked!=null){for(int n=0;n<picked.getItemCount();n++){Uri u=picked.getItemAt(n).getUri();getContentResolver().takePersistableUriPermission(u,Intent.FLAG_GRANT_READ_URI_PERMISSION);if(!clips.contains(u))clips.add(u);}}else{Uri u=data.getData();getContentResolver().takePersistableUriPermission(u,Intent.FLAG_GRANT_READ_URI_PERMISSION);clips.add(u);}}catch(Exception ignored){}refreshClipList();if(!clips.isEmpty())selectClip(0);}
+        if(ok!=RESULT_OK||data==null||(code==1&&data.getData()==null&&data.getClipData()==null)||(code==2&&data.getData()==null)){if(code==2&&resultat!=null){resultat.delete();resultat=null;}return;}
+        if(code==1){previewSelection=false;clips.clear();clipStarts.clear();clipEnds.clear();clipDurations.clear();selectedClip=-1;android.content.ClipData picked=data.getClipData();try{if(picked!=null){for(int n=0;n<picked.getItemCount();n++){Uri u=picked.getItemAt(n).getUri();getContentResolver().takePersistableUriPermission(u,Intent.FLAG_GRANT_READ_URI_PERMISSION);if(!clips.contains(u)){clips.add(u);clipStarts.add(0);clipEnds.add(0);clipDurations.add(0);}}}else{Uri u=data.getData();getContentResolver().takePersistableUriPermission(u,Intent.FLAG_GRANT_READ_URI_PERMISSION);clips.add(u);clipStarts.add(0);clipEnds.add(0);clipDurations.add(0);}}catch(Exception ignored){}refreshClipList();if(!clips.isEmpty())selectClip(0);}
         if(code==2){File f=resultat;Uri dest=data.getData();status.setText("Enregistrement…");new Thread(()->{try(InputStream in=new FileInputStream(f);OutputStream out=getContentResolver().openOutputStream(dest)){if(out==null)throw new IOException("Destination inaccessible");byte[] buf=new byte[65536];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);f.delete();runOnUiThread(()->status.setText("Vidéo enregistrée."));}catch(Exception e){runOnUiThread(()->status.setText("Erreur : "+e.getMessage()));}}).start();}
     }
     @Override protected void onDestroy(){if(transformer!=null)transformer.cancel();super.onDestroy();}
