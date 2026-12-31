@@ -20,6 +20,7 @@ public class MainActivity extends Activity {
     private TextView status, position;
     private SeekBar seek;
     private boolean dragging;
+    private boolean previewSelection;
     private int inMs, outMs;
     private RangeView range;
     private class RangeView extends View {
@@ -83,17 +84,18 @@ public class MainActivity extends Activity {
         seek=new SeekBar(this);page.addView(seek);
         range=new RangeView();page.addView(range,new LinearLayout.LayoutParams(-1,dp(28)));
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-            public void onStartTrackingTouch(SeekBar s){dragging=true;}
+            public void onStartTrackingTouch(SeekBar s){dragging=true;previewSelection=false;}
             public void onStopTrackingTouch(SeekBar s){video.seekTo(s.getProgress());dragging=false;}
             public void onProgressChanged(SeekBar s,int p,boolean user){if(user)position.setText("Position : "+(p/1000)+" s");}
         });
         video.setOnPreparedListener(p->{duration=p.getDuration();inMs=0;outMs=duration;fin.setText(""+((duration+999)/1000));seek.setMax(Math.max(1,duration));range.invalidate();});
         video.setOnErrorListener((p,what,extra)->{status.setText("Lecture impossible pour ce format vidéo.");return true;});
-        seek.post(new Runnable(){public void run(){if(isFinishing()||isDestroyed())return;if(!dragging&&duration>0){int p=video.getCurrentPosition();seek.setProgress(p);position.setText("Position : "+(p/1000)+" / "+((duration+999)/1000)+" s");}seek.postDelayed(this,500);}});
+        seek.post(new Runnable(){public void run(){if(isFinishing()||isDestroyed())return;if(!dragging&&duration>0){int p=video.getCurrentPosition();if(previewSelection&&p>=outMs){previewSelection=false;video.pause();video.seekTo(outMs);p=outMs;}seek.setProgress(p);position.setText("Position : "+(p/1000)+" / "+((duration+999)/1000)+" s");}seek.postDelayed(this,500);}});
         button("Marquer le début ici").setOnClickListener(v->{if(duration>0){inMs=video.getCurrentPosition();if(inMs>=outMs)outMs=duration;updateMarks();}});
         button("Marquer la fin ici").setOnClickListener(v->{if(duration>0){int p=video.getCurrentPosition();if(p>inMs){outMs=p;updateMarks();}else status.setText("La fin doit suivre le début.");}});
         button("Réinitialiser les repères").setOnClickListener(v->{if(duration>0){inMs=0;outMs=duration;updateMarks();}});
-        button("Lecture / pause").setOnClickListener(v->{if(video.isPlaying())video.pause();else video.start();});
+        button("Aperçu de la sélection").setOnClickListener(v->{if(duration<=0||busy||outMs<=inMs)return;previewSelection=true;video.seekTo(inMs);video.start();status.setText("Aperçu de la sélection en cours.");});
+        button("Lecture / pause").setOnClickListener(v->{previewSelection=false;if(video.isPlaying())video.pause();else if(duration>0)video.start();});
         muet=new CheckBox(this);muet.setText("Retirer le son");muet.setTextColor(Color.WHITE);page.addView(muet);
         button("Exporter le montage").setOnClickListener(v->couper());
         label("Monde animé — paysages procéduraux");
@@ -105,7 +107,7 @@ public class MainActivity extends Activity {
         button("Exporter le paysage MP4").setOnClickListener(v->exportScene());
         status=label("Prototype local, sans modèle vidéo entraîné.");
     }
-    private void updateMarks(){range.invalidate();debut.setText(""+(inMs/1000));fin.setText(""+((outMs+999)/1000));status.setText("Sélection : "+(inMs/1000)+" à "+((outMs+999)/1000)+" s.");}
+    private void updateMarks(){previewSelection=false;range.invalidate();debut.setText(""+(inMs/1000));fin.setText(""+((outMs+999)/1000));status.setText("Sélection : "+(inMs/1000)+" à "+((outMs+999)/1000)+" s.");}
     private void couper(){
         if(busy)return;
         if(source==null||duration<=0){status.setText("Importe une vidéo lisible.");return;}
@@ -135,7 +137,7 @@ public class MainActivity extends Activity {
     @Override protected void onActivityResult(int code,int ok,Intent data){
         super.onActivityResult(code,ok,data);
         if(ok!=RESULT_OK||data==null||data.getData()==null){if(code==2&&resultat!=null){resultat.delete();resultat=null;}return;}
-        if(code==1){source=data.getData();duration=0;inMs=0;outMs=0;range.invalidate();seek.setProgress(0);debut.setText("0");fin.setText("");video.setVideoURI(source);video.start();}
+        if(code==1){previewSelection=false;source=data.getData();duration=0;inMs=0;outMs=0;range.invalidate();seek.setProgress(0);debut.setText("0");fin.setText("");video.setVideoURI(source);video.start();}
         if(code==2){File f=resultat;Uri dest=data.getData();status.setText("Enregistrement…");new Thread(()->{try(InputStream in=new FileInputStream(f);OutputStream out=getContentResolver().openOutputStream(dest)){if(out==null)throw new IOException("Destination inaccessible");byte[] buf=new byte[65536];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);f.delete();runOnUiThread(()->status.setText("Vidéo enregistrée."));}catch(Exception e){runOnUiThread(()->status.setText("Erreur : "+e.getMessage()));}}).start();}
     }
     @Override protected void onDestroy(){if(transformer!=null)transformer.cancel();super.onDestroy();}
