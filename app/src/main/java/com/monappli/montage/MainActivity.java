@@ -95,6 +95,10 @@ public class MainActivity extends Activity {
         button("Marquer la fin ici").setOnClickListener(v->{if(duration>0){int p=video.getCurrentPosition();if(p>inMs){outMs=p;updateMarks();}else status.setText("La fin doit suivre le début.");}});
         button("Réinitialiser les repères").setOnClickListener(v->{if(duration>0){inMs=0;outMs=duration;updateMarks();}});
         button("Aperçu de la sélection").setOnClickListener(v->{if(duration<=0||busy||outMs<=inMs)return;previewSelection=true;video.seekTo(inMs);video.start();status.setText("Aperçu de la sélection en cours.");});
+        button("Reculer de 0,1 seconde").setOnClickListener(v->seekBy(-100));
+        button("Avancer de 0,1 seconde").setOnClickListener(v->seekBy(100));
+        button("Reculer de 1 seconde").setOnClickListener(v->seekBy(-1000));
+        button("Avancer de 1 seconde").setOnClickListener(v->seekBy(1000));
         button("Lecture / pause").setOnClickListener(v->{previewSelection=false;if(video.isPlaying())video.pause();else if(duration>0)video.start();});
         muet=new CheckBox(this);muet.setText("Retirer le son");muet.setTextColor(Color.WHITE);page.addView(muet);
         button("Exporter le montage").setOnClickListener(v->couper());
@@ -106,6 +110,13 @@ public class MainActivity extends Activity {
         button("Aperçu du paysage").setOnClickListener(v->{scene.setThemeIndex(theme.getSelectedItemPosition());scene.setCaption(titre.getText().toString());scene.setVisibility(View.VISIBLE);});
         button("Exporter le paysage MP4").setOnClickListener(v->exportScene());
         status=label("Prototype local, sans modèle vidéo entraîné.");
+    }
+    private void seekBy(int delta){
+        if(duration<=0||busy)return;
+        previewSelection=false;
+        int target=Math.max(0,Math.min(duration,video.getCurrentPosition()+delta));
+        video.seekTo(target);seek.setProgress(target);
+        position.setText("Position : "+(target/1000.0)+" / "+(duration/1000.0)+" s");
     }
     private void updateMarks(){previewSelection=false;range.invalidate();debut.setText(""+(inMs/1000));fin.setText(""+((outMs+999)/1000));status.setText("Sélection : "+(inMs/1000)+" à "+((outMs+999)/1000)+" s.");}
     private void couper(){
