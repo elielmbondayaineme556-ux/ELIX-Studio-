@@ -115,6 +115,7 @@ public class MainActivity extends Activity {
     private EditText titleOverlay;
     private TextView titlePreview;
     private Spinner titleColor, titleSize, titlePosition;
+    private EditText titleStart, titleLength;
     private final int[] titleColors={Color.WHITE,Color.YELLOW,Color.CYAN,Color.RED,Color.BLACK};
     private final float[] titleSizes={0.8f,1.2f,1.6f,2.0f};
     private File resultat;
@@ -170,12 +171,14 @@ public class MainActivity extends Activity {
         audioTimeline=new AudioTimeline();page.addView(audioTimeline,new LinearLayout.LayoutParams(-1,dp(38)));
         button("Importer une piste audio").setOnClickListener(v->{if(busy)return;Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("audio/*");startActivityForResult(i,3);});
         button("Retirer la piste audio").setOnClickListener(v->{if(busy)return;audioSource=null;audioLabel.setText("Aucun fichier audio");if(projectTimeline!=null)projectTimeline.invalidate();if(audioTimeline!=null)audioTimeline.invalidate();});
-        label("Piste de titres — texte sur toute la vidéo");
+        label("Piste de titres — réglages par clip");
         titleOverlay=field("Saisir le titre à afficher");
         titleOverlay.setSingleLine(true);
         titleColor=spinner(new String[]{"Blanc","Jaune","Cyan","Rouge","Noir"});
         titleSize=spinner(new String[]{"Petit","Normal","Grand","Très grand"});titleSize.setSelection(1);
         titlePosition=spinner(new String[]{"Centre","Haut","Bas","Haut gauche","Haut droite","Bas gauche","Bas droite"});
+        titleStart=field("Début du titre en secondes");titleStart.setInputType(2);titleStart.setText("0");
+        titleLength=field("Durée en secondes (0 = tout le clip)");titleLength.setInputType(2);titleLength.setText("0");
         titlePreview=label("Aucun titre");
         button("Aperçu du titre").setOnClickListener(v->{String t=titleOverlay.getText().toString().trim();titlePreview.setText(t.isEmpty()?"Aucun titre":t);titlePreview.setTextColor(titleColors[titleColor.getSelectedItemPosition()]);titlePreview.setTextSize(18*titleSizes[titleSize.getSelectedItemPosition()]);titlePreview.setBackgroundColor(0xff333333);int pos=titlePosition.getSelectedItemPosition();titlePreview.setGravity((pos==1||pos==3||pos==4?android.view.Gravity.TOP:pos>=2?android.view.Gravity.BOTTOM:android.view.Gravity.CENTER_VERTICAL)|(pos==3||pos==5?android.view.Gravity.LEFT:pos==4||pos==6?android.view.Gravity.RIGHT:android.view.Gravity.CENTER_HORIZONTAL));});
         button("Retirer le titre").setOnClickListener(v->{if(busy)return;titleOverlay.setText("");titlePreview.setText("Aucun titre");});
@@ -215,7 +218,20 @@ public class MainActivity extends Activity {
         float x=pos==3||pos==5?-0.8f:pos==4||pos==6?0.8f:0f;
         float y=pos==1||pos==3||pos==4?0.8f:pos==2||pos==5||pos==6?-0.8f:0f;
         OverlaySettings settings=new OverlaySettings.Builder().setOverlayFrameAnchor(0f,0f).setBackgroundFrameAnchor(x,y).build();
-        TextOverlay overlay=TextOverlay.createStaticTextOverlay(styled,settings);
+        long startMs, lengthMs;
+        try {
+            startMs=Long.parseLong(titleStart.getText().toString().trim())*1000L;
+            lengthMs=Long.parseLong(titleLength.getText().toString().trim())*1000L;
+        } catch (NumberFormatException e) {throw new IllegalArgumentException("Durée du titre invalide");}
+        if(startMs<0||lengthMs<0||startMs>Integer.MAX_VALUE||lengthMs>Integer.MAX_VALUE)throw new IllegalArgumentException("Temps du titre invalide");
+        final long startUs=startMs*1000L, lengthUs=lengthMs*1000L;
+        final OverlaySettings hidden=new OverlaySettings.Builder().setOverlayFrameAnchor(0f,0f).setBackgroundFrameAnchor(x,y).setAlphaScale(0f).build();
+        TextOverlay overlay=new TextOverlay(){
+            @Override public SpannableString getText(long presentationTimeUs){return styled;}
+            @Override public OverlaySettings getOverlaySettings(long presentationTimeUs){
+                return presentationTimeUs>=startUs&&(lengthUs==0||presentationTimeUs-startUs<lengthUs)?settings:hidden;
+            }
+        };
         return new Effects(java.util.Collections.emptyList(),java.util.Collections.singletonList(new OverlayEffect(ImmutableList.of(overlay))));
     }
     private void exportComposition(){
