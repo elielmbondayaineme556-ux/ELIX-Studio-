@@ -13,6 +13,8 @@ import androidx.media3.transformer.*;
 import androidx.media3.effect.OverlayEffect;
 import androidx.media3.effect.RgbMatrix;
 import androidx.media3.effect.MatrixTransformation;
+import androidx.media3.effect.SpeedChangeEffect;
+import androidx.media3.common.audio.SonicAudioProcessor;
 import androidx.media3.common.Effect;
 import androidx.media3.effect.TextOverlay;
 import androidx.media3.effect.OverlaySettings;
@@ -121,7 +123,7 @@ public class MainActivity extends Activity {
     private EditText titleStart, titleLength;
     private Spinner titleAnimation, transitionType;
     private EditText transitionDuration;
-    private Spinner filterPreset, visualAnimation;
+    private Spinner filterPreset, visualAnimation, playbackSpeed;
     private SeekBar brightness, contrast, saturation;
     private EditText titleFade;
     private final int[] titleColors={Color.WHITE,Color.YELLOW,Color.CYAN,Color.RED,Color.BLACK};
@@ -204,6 +206,9 @@ public class MainActivity extends Activity {
                 brightness.setProgress(b[n]);contrast.setProgress(c[n]);saturation.setProgress(a[n]);
             }
         });
+        label("Vitesse vidéo et audio — par clip");
+        playbackSpeed=spinner(new String[]{"0,5× — ralenti","0,75× — lent","1× — normal","1,25× — rapide","1,5× — accéléré","2× — très rapide"});
+        playbackSpeed.setSelection(2);
         label("Animation visuelle — par clip");
         visualAnimation=spinner(new String[]{"Aucune","Zoom avant","Zoom arrière","Zoom aller-retour"});
         label("Transitions vidéo");
@@ -274,6 +279,22 @@ public class MainActivity extends Activity {
         };
         return new Effects(java.util.Collections.emptyList(),java.util.Collections.singletonList(new OverlayEffect(ImmutableList.of(overlay))));
     }
+    // Keep video timestamps and audio playback speed synchronized.
+    private Effects withPlaybackSpeed(Effects base){
+        int choice=playbackSpeed.getSelectedItemPosition();
+        final float[] speeds={0.5f,0.75f,1f,1.25f,1.5f,2f};
+        final float speed=speeds[choice];
+        if(speed==1f)return base;
+        List<Effect> videoEffects=new ArrayList<>();
+        videoEffects.add(new SpeedChangeEffect(speed));
+        videoEffects.addAll(base.videoEffects);
+        List<androidx.media3.common.audio.AudioProcessor> audioProcessors=new ArrayList<>(base.audioProcessors);
+        SonicAudioProcessor sonic=new SonicAudioProcessor();
+        sonic.setSpeed(speed);
+        sonic.setPitch(1f);
+        audioProcessors.add(sonic);
+        return new Effects(audioProcessors,videoEffects);
+    }
     // Apply a centered, subtle zoom to the video before titles and transitions.
     private Effects withVisualAnimation(Effects base,long lengthMs){
         final int mode=visualAnimation.getSelectedItemPosition();
@@ -318,7 +339,7 @@ public class MainActivity extends Activity {
     }
     // Fade the outgoing and incoming video frames to black without overlapping clips.
     private Effects montageEffects(long clipLengthMs, boolean fadeIn, boolean fadeOut){
-        Effects titles=withVisualAnimation(withColorFilter(titleEffects()),clipLengthMs);
+        Effects titles=withPlaybackSpeed(withVisualAnimation(withColorFilter(titleEffects()),clipLengthMs));
         if(transitionType.getSelectedItemPosition()==0||(!fadeIn&&!fadeOut))return titles;
         long ms;
         try{ms=Long.parseLong(transitionDuration.getText().toString().trim());}
@@ -399,7 +420,7 @@ public class MainActivity extends Activity {
             if(debut.getText().toString().equals(""+(inMs/1000)) && fin.getText().toString().equals(""+((outMs+999)/1000))){start=inMs;end=outMs;}
             if(start<0||end<=start)throw new IllegalArgumentException("Repères invalides");
             MediaItem item=new MediaItem.Builder().setUri(source).setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder().setStartPositionMs(start).setEndPositionMs(end).build()).build();
-            EditedMediaItem edit=new EditedMediaItem.Builder(item).setRemoveAudio(muet.isChecked()).setEffects(withVisualAnimation(withColorFilter(titleEffects()),end-start)).build();
+            EditedMediaItem edit=new EditedMediaItem.Builder(item).setRemoveAudio(muet.isChecked()).setEffects(withPlaybackSpeed(withVisualAnimation(withColorFilter(titleEffects()),end-start))).build();
             resultat=new File(getCacheDir(),"montage_"+System.currentTimeMillis()+".mp4");busy=true;status.setText("Export en cours…");video.pause();
             transformer=new Transformer.Builder(this).addListener(new Transformer.Listener(){
                 @Override public void onCompleted(Composition c,ExportResult r){busy=false;transformer=null;save();}
