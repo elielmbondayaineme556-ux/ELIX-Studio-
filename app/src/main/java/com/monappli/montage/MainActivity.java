@@ -121,7 +121,7 @@ public class MainActivity extends Activity {
     private EditText titleStart, titleLength;
     private Spinner titleAnimation, transitionType;
     private EditText transitionDuration;
-    private Spinner filterPreset;
+    private Spinner filterPreset, visualAnimation;
     private SeekBar brightness, contrast, saturation;
     private EditText titleFade;
     private final int[] titleColors={Color.WHITE,Color.YELLOW,Color.CYAN,Color.RED,Color.BLACK};
@@ -204,6 +204,8 @@ public class MainActivity extends Activity {
                 brightness.setProgress(b[n]);contrast.setProgress(c[n]);saturation.setProgress(a[n]);
             }
         });
+        label("Animation visuelle — par clip");
+        visualAnimation=spinner(new String[]{"Aucune","Zoom avant","Zoom arrière","Zoom aller-retour"});
         label("Transitions vidéo");
         transitionType=spinner(new String[]{"Coupe directe","Fondu au noir entre les clips","Zoom vers le noir","Glissement horizontal"});
         transitionDuration=field("Durée du fondu en millisecondes");transitionDuration.setInputType(2);transitionDuration.setText("500");
@@ -272,6 +274,25 @@ public class MainActivity extends Activity {
         };
         return new Effects(java.util.Collections.emptyList(),java.util.Collections.singletonList(new OverlayEffect(ImmutableList.of(overlay))));
     }
+    // Apply a centered, subtle zoom to the video before titles and transitions.
+    private Effects withVisualAnimation(Effects base,long lengthMs){
+        final int mode=visualAnimation.getSelectedItemPosition();
+        if(mode==0||lengthMs<=0)return base;
+        final long lengthUs=lengthMs*1000L;
+        List<Effect> effects=new ArrayList<>();
+        effects.add(new MatrixTransformation(){
+            @Override public android.graphics.Matrix getMatrix(long timeUs){
+                float t=Math.max(0f,Math.min(1f,timeUs/(float)lengthUs));
+                float amount=mode==1?t:mode==2?1f-t:(float)Math.sin(Math.PI*t);
+                float scale=1f+0.12f*amount;
+                android.graphics.Matrix matrix=new android.graphics.Matrix();
+                matrix.setScale(scale,scale);
+                return matrix;
+            }
+        });
+        effects.addAll(base.videoEffects);
+        return new Effects(base.audioProcessors,effects);
+    }
     // Snapshot global color controls at export time. Media3 uses column-major RGBA matrices.
     private Effects withColorFilter(Effects base){
         final float b=(brightness.getProgress()-100)/100f;
@@ -297,7 +318,7 @@ public class MainActivity extends Activity {
     }
     // Fade the outgoing and incoming video frames to black without overlapping clips.
     private Effects montageEffects(long clipLengthMs, boolean fadeIn, boolean fadeOut){
-        Effects titles=withColorFilter(titleEffects());
+        Effects titles=withVisualAnimation(withColorFilter(titleEffects()),clipLengthMs);
         if(transitionType.getSelectedItemPosition()==0||(!fadeIn&&!fadeOut))return titles;
         long ms;
         try{ms=Long.parseLong(transitionDuration.getText().toString().trim());}
@@ -378,7 +399,7 @@ public class MainActivity extends Activity {
             if(debut.getText().toString().equals(""+(inMs/1000)) && fin.getText().toString().equals(""+((outMs+999)/1000))){start=inMs;end=outMs;}
             if(start<0||end<=start)throw new IllegalArgumentException("Repères invalides");
             MediaItem item=new MediaItem.Builder().setUri(source).setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder().setStartPositionMs(start).setEndPositionMs(end).build()).build();
-            EditedMediaItem edit=new EditedMediaItem.Builder(item).setRemoveAudio(muet.isChecked()).setEffects(withColorFilter(titleEffects())).build();
+            EditedMediaItem edit=new EditedMediaItem.Builder(item).setRemoveAudio(muet.isChecked()).setEffects(withVisualAnimation(withColorFilter(titleEffects()),end-start)).build();
             resultat=new File(getCacheDir(),"montage_"+System.currentTimeMillis()+".mp4");busy=true;status.setText("Export en cours…");video.pause();
             transformer=new Transformer.Builder(this).addListener(new Transformer.Listener(){
                 @Override public void onCompleted(Composition c,ExportResult r){busy=false;transformer=null;save();}
