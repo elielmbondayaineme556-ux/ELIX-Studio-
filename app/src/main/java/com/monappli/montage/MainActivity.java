@@ -10,6 +10,13 @@ import android.view.View;
 import android.widget.*;
 import androidx.media3.common.MediaItem;
 import androidx.media3.transformer.*;
+import androidx.media3.effect.OverlayEffect;
+import androidx.media3.effect.TextOverlay;
+import android.text.SpannableString;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.RelativeSizeSpan;
+import android.text.style.BackgroundColorSpan;
+import com.google.common.collect.ImmutableList;
 import java.io.*;
 import java.util.ArrayList;
 import java.util.List;
@@ -104,6 +111,8 @@ public class MainActivity extends Activity {
         @Override protected void onDraw(android.graphics.Canvas c){float w=getWidth(),h=getHeight();p.setColor(0xff202838);c.drawRoundRect(0,0,w,h,dp(6),dp(6),p);if(audioSource==null)return;p.setColor(0xff478f72);c.drawRoundRect(0,dp(3),w,h-dp(3),dp(6),dp(6),p);p.setColor(0xffffffff);p.setTextSize(dp(13));c.drawText("Audio ajouté — départ à 0 s",dp(8),h/2+dp(4),p);}
     }
     private TextView audioLabel;
+    private EditText titleOverlay;
+    private TextView titlePreview;
     private File resultat;
     private Transformer transformer;
     private boolean busy;
@@ -157,6 +166,12 @@ public class MainActivity extends Activity {
         audioTimeline=new AudioTimeline();page.addView(audioTimeline,new LinearLayout.LayoutParams(-1,dp(38)));
         button("Importer une piste audio").setOnClickListener(v->{if(busy)return;Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("audio/*");startActivityForResult(i,3);});
         button("Retirer la piste audio").setOnClickListener(v->{if(busy)return;audioSource=null;audioLabel.setText("Aucun fichier audio");if(projectTimeline!=null)projectTimeline.invalidate();if(audioTimeline!=null)audioTimeline.invalidate();});
+        label("Piste de titres — texte sur toute la vidéo");
+        titleOverlay=field("Saisir le titre à afficher");
+        titleOverlay.setSingleLine(true);
+        titlePreview=label("Aucun titre");
+        button("Aperçu du titre").setOnClickListener(v->{String t=titleOverlay.getText().toString().trim();titlePreview.setText(t.isEmpty()?"Aucun titre":t);});
+        button("Retirer le titre").setOnClickListener(v->{if(busy)return;titleOverlay.setText("");titlePreview.setText("Aucun titre");});
         button("Exporter le montage").setOnClickListener(v->couper());
         label("Monde animé — paysages procéduraux");
         theme=spinner(new String[]{"Prairie","Coucher de soleil","Nuit"});
@@ -182,8 +197,18 @@ public class MainActivity extends Activity {
     }
     private void applyTextTrimToSelectedClip(){if(selectedClip<0||duration<=0)return;long start=Long.parseLong(debut.getText().toString())*1000L;long end=Long.parseLong(fin.getText().toString())*1000L;if(start<0||end<=start||start>=duration)throw new IllegalArgumentException("Repères invalides pour le clip sélectionné");inMs=(int)Math.min(start,duration);outMs=(int)Math.min(end,duration);if(outMs<=inMs)throw new IllegalArgumentException("La fin doit suivre le début.");}
     private int readDuration(Uri uri)throws IOException{MediaMetadataRetriever retriever=new MediaMetadataRetriever();try{retriever.setDataSource(this,uri);String value=retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);if(value==null)throw new IOException("Durée inconnue");return Integer.parseInt(value);}catch(RuntimeException e){throw new IOException("Impossible de lire la durée du clip",e);}finally{try{retriever.release();}catch(RuntimeException ignored){}}}
+    private Effects titleEffects(){
+        String text=titleOverlay.getText().toString().trim();
+        if(text.isEmpty())return new Effects(java.util.Collections.emptyList(),java.util.Collections.emptyList());
+        SpannableString styled=new SpannableString(text);
+        styled.setSpan(new ForegroundColorSpan(Color.WHITE),0,text.length(),0);
+        styled.setSpan(new BackgroundColorSpan(0x99000000),0,text.length(),0);
+        styled.setSpan(new RelativeSizeSpan(1.2f),0,text.length(),0);
+        TextOverlay overlay=TextOverlay.createStaticTextOverlay(styled);
+        return new Effects(java.util.Collections.emptyList(),java.util.Collections.singletonList(new OverlayEffect(ImmutableList.of(overlay))));
+    }
     private void exportComposition(){
-        try{applyTextTrimToSelectedClip();saveCurrentClipRange();List<EditedMediaItem> items=new ArrayList<>();for(int i=0;i<clips.size();i++){Uri uri=clips.get(i);int clipDuration=clipDurations.get(i);if(clipDuration<=0)clipDuration=readDuration(uri);int start=Math.max(0,Math.min(clipStarts.get(i),clipDuration));int end=clipEnds.get(i)>start?Math.min(clipEnds.get(i),clipDuration):clipDuration;if(end<=start)throw new IllegalArgumentException("Plage invalide pour le clip "+(i+1));MediaItem media=new MediaItem.Builder().setUri(uri).setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder().setStartPositionMs(start).setEndPositionMs(end).build()).build();items.add(new EditedMediaItem.Builder(media).setRemoveAudio(muet.isChecked()).build());}
+        try{applyTextTrimToSelectedClip();saveCurrentClipRange();List<EditedMediaItem> items=new ArrayList<>();for(int i=0;i<clips.size();i++){Uri uri=clips.get(i);int clipDuration=clipDurations.get(i);if(clipDuration<=0)clipDuration=readDuration(uri);int start=Math.max(0,Math.min(clipStarts.get(i),clipDuration));int end=clipEnds.get(i)>start?Math.min(clipEnds.get(i),clipDuration):clipDuration;if(end<=start)throw new IllegalArgumentException("Plage invalide pour le clip "+(i+1));MediaItem media=new MediaItem.Builder().setUri(uri).setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder().setStartPositionMs(start).setEndPositionMs(end).build()).build();items.add(new EditedMediaItem.Builder(media).setRemoveAudio(muet.isChecked()).setEffects(titleEffects()).build());}
             EditedMediaItemSequence sequence=EditedMediaItemSequence.withAudioAndVideoFrom(items);
             Composition composition;
             if(audioSource!=null){
