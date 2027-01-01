@@ -245,7 +245,7 @@ public class MainActivity extends Activity {
             if(debut.getText().toString().equals(""+(inMs/1000)) && fin.getText().toString().equals(""+((outMs+999)/1000))){start=inMs;end=outMs;}
             if(start<0||end<=start)throw new IllegalArgumentException("Repères invalides");
             MediaItem item=new MediaItem.Builder().setUri(source).setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder().setStartPositionMs(start).setEndPositionMs(end).build()).build();
-            EditedMediaItem edit=new EditedMediaItem.Builder(item).setRemoveAudio(muet.isChecked()).build();
+            EditedMediaItem edit=new EditedMediaItem.Builder(item).setRemoveAudio(muet.isChecked()).setEffects(titleEffects()).build();
             resultat=new File(getCacheDir(),"montage_"+System.currentTimeMillis()+".mp4");busy=true;status.setText("Export en cours…");video.pause();
             transformer=new Transformer.Builder(this).addListener(new Transformer.Listener(){
                 @Override public void onCompleted(Composition c,ExportResult r){busy=false;transformer=null;save();}
