@@ -97,6 +97,12 @@ public class MainActivity extends Activity {
     private SceneView scene;
     private Uri source;
     private Uri audioSource;
+    private AudioTimeline audioTimeline;
+    private class AudioTimeline extends View {
+        private final android.graphics.Paint p=new android.graphics.Paint(1);
+        AudioTimeline(){super(MainActivity.this);setContentDescription("Piste audio indépendante");}
+        @Override protected void onDraw(android.graphics.Canvas c){float w=getWidth(),h=getHeight();p.setColor(0xff202838);c.drawRoundRect(0,0,w,h,dp(6),dp(6),p);if(audioSource==null)return;p.setColor(0xff478f72);c.drawRoundRect(0,dp(3),w,h-dp(3),dp(6),dp(6),p);p.setColor(0xffffffff);p.setTextSize(dp(13));c.drawText("Audio ajouté — départ à 0 s",dp(8),h/2+dp(4),p);}
+    }
     private TextView audioLabel;
     private File resultat;
     private Transformer transformer;
@@ -148,8 +154,9 @@ public class MainActivity extends Activity {
         muet=new CheckBox(this);muet.setText("Retirer le son");muet.setTextColor(Color.WHITE);page.addView(muet);
         label("Piste audio indépendante");
         audioLabel=label("Aucun fichier audio");
+        audioTimeline=new AudioTimeline();page.addView(audioTimeline,new LinearLayout.LayoutParams(-1,dp(38)));
         button("Importer une piste audio").setOnClickListener(v->{if(busy)return;Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("audio/*");startActivityForResult(i,3);});
-        button("Retirer la piste audio").setOnClickListener(v->{if(busy)return;audioSource=null;audioLabel.setText("Aucun fichier audio");if(projectTimeline!=null)projectTimeline.invalidate();});
+        button("Retirer la piste audio").setOnClickListener(v->{if(busy)return;audioSource=null;audioLabel.setText("Aucun fichier audio");if(projectTimeline!=null)projectTimeline.invalidate();if(audioTimeline!=null)audioTimeline.invalidate();});
         button("Exporter le montage").setOnClickListener(v->couper());
         label("Monde animé — paysages procéduraux");
         theme=spinner(new String[]{"Prairie","Coucher de soleil","Nuit"});
@@ -234,7 +241,7 @@ public class MainActivity extends Activity {
     @Override protected void onActivityResult(int code,int ok,Intent data){
         super.onActivityResult(code,ok,data);
         if(ok!=RESULT_OK||data==null||(code==1&&data.getData()==null&&data.getClipData()==null)||((code==2||code==3)&&data.getData()==null)){if(code==2&&resultat!=null){resultat.delete();resultat=null;}return;}
-        if(code==3){if(busy)return;audioSource=data.getData();try{getContentResolver().takePersistableUriPermission(audioSource,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){}audioLabel.setText("Audio : "+audioSource.getLastPathSegment());if(projectTimeline!=null)projectTimeline.invalidate();status.setText("Piste audio ajoutée à l’export.");}
+        if(code==3){if(busy)return;audioSource=data.getData();try{getContentResolver().takePersistableUriPermission(audioSource,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){}audioLabel.setText("Audio : "+audioSource.getLastPathSegment());if(audioTimeline!=null)audioTimeline.invalidate();if(projectTimeline!=null)projectTimeline.invalidate();status.setText("Piste audio ajoutée à l’export.");}
         if(code==1){previewSelection=false;clips.clear();clipStarts.clear();clipEnds.clear();clipDurations.clear();selectedClip=-1;android.content.ClipData picked=data.getClipData();try{if(picked!=null){for(int n=0;n<picked.getItemCount();n++){Uri u=picked.getItemAt(n).getUri();getContentResolver().takePersistableUriPermission(u,Intent.FLAG_GRANT_READ_URI_PERMISSION);if(!clips.contains(u)){clips.add(u);clipStarts.add(0);clipEnds.add(0);clipDurations.add(0);}}}else{Uri u=data.getData();getContentResolver().takePersistableUriPermission(u,Intent.FLAG_GRANT_READ_URI_PERMISSION);clips.add(u);clipStarts.add(0);clipEnds.add(0);clipDurations.add(0);}}catch(Exception ignored){}refreshClipList();if(!clips.isEmpty())selectClip(0);}
         if(code==2){File f=resultat;Uri dest=data.getData();status.setText("Enregistrement…");new Thread(()->{try(InputStream in=new FileInputStream(f);OutputStream out=getContentResolver().openOutputStream(dest)){if(out==null)throw new IOException("Destination inaccessible");byte[] buf=new byte[65536];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);f.delete();runOnUiThread(()->status.setText("Vidéo enregistrée."));}catch(Exception e){runOnUiThread(()->status.setText("Erreur : "+e.getMessage()));}}).start();}
     }
