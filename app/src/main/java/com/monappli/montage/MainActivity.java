@@ -116,6 +116,8 @@ public class MainActivity extends Activity {
     private TextView titlePreview;
     private Spinner titleColor, titleSize, titlePosition;
     private EditText titleStart, titleLength;
+    private Spinner titleAnimation;
+    private EditText titleFade;
     private final int[] titleColors={Color.WHITE,Color.YELLOW,Color.CYAN,Color.RED,Color.BLACK};
     private final float[] titleSizes={0.8f,1.2f,1.6f,2.0f};
     private File resultat;
@@ -179,6 +181,8 @@ public class MainActivity extends Activity {
         titlePosition=spinner(new String[]{"Centre","Haut","Bas","Haut gauche","Haut droite","Bas gauche","Bas droite"});
         titleStart=field("Début du titre en secondes");titleStart.setInputType(2);titleStart.setText("0");
         titleLength=field("Durée en secondes (0 = tout le clip)");titleLength.setInputType(2);titleLength.setText("0");
+        titleAnimation=spinner(new String[]{"Aucune animation","Fondu entrant","Fondu sortant","Fondu entrant et sortant"});
+        titleFade=field("Durée du fondu en millisecondes");titleFade.setInputType(2);titleFade.setText("500");
         titlePreview=label("Aucun titre");
         button("Aperçu du titre").setOnClickListener(v->{String t=titleOverlay.getText().toString().trim();titlePreview.setText(t.isEmpty()?"Aucun titre":t);titlePreview.setTextColor(titleColors[titleColor.getSelectedItemPosition()]);titlePreview.setTextSize(18*titleSizes[titleSize.getSelectedItemPosition()]);titlePreview.setBackgroundColor(0xff333333);int pos=titlePosition.getSelectedItemPosition();titlePreview.setGravity((pos==1||pos==3||pos==4?android.view.Gravity.TOP:pos>=2?android.view.Gravity.BOTTOM:android.view.Gravity.CENTER_VERTICAL)|(pos==3||pos==5?android.view.Gravity.LEFT:pos==4||pos==6?android.view.Gravity.RIGHT:android.view.Gravity.CENTER_HORIZONTAL));});
         button("Retirer le titre").setOnClickListener(v->{if(busy)return;titleOverlay.setText("");titlePreview.setText("Aucun titre");});
@@ -225,11 +229,24 @@ public class MainActivity extends Activity {
         } catch (NumberFormatException e) {throw new IllegalArgumentException("Durée du titre invalide");}
         if(startMs<0||lengthMs<0||startMs>Integer.MAX_VALUE||lengthMs>Integer.MAX_VALUE)throw new IllegalArgumentException("Temps du titre invalide");
         final long startUs=startMs*1000L, lengthUs=lengthMs*1000L;
-        final OverlaySettings hidden=new OverlaySettings.Builder().setOverlayFrameAnchor(0f,0f).setBackgroundFrameAnchor(x,y).setAlphaScale(0f).build();
+        final int animation=titleAnimation.getSelectedItemPosition();
+        final long fadeUs;
+        try {
+            long ms=Long.parseLong(titleFade.getText().toString().trim());
+            if(ms<0||ms>60000)throw new IllegalArgumentException("Fondu : 0 à 60000 ms");
+            fadeUs=ms*1000L;
+        } catch(NumberFormatException e){throw new IllegalArgumentException("Durée du fondu invalide");}
+        if(animation>=2&&lengthUs==0)throw new IllegalArgumentException("Un fondu sortant nécessite une durée de titre supérieure à 0.");
         TextOverlay overlay=new TextOverlay(){
             @Override public SpannableString getText(long presentationTimeUs){return styled;}
             @Override public OverlaySettings getOverlaySettings(long presentationTimeUs){
-                return presentationTimeUs>=startUs&&(lengthUs==0||presentationTimeUs-startUs<lengthUs)?settings:hidden;
+                long elapsed=presentationTimeUs-startUs;
+                float alpha=elapsed<0||(lengthUs>0&&elapsed>=lengthUs)?0f:1f;
+                if(alpha>0&&fadeUs>0){
+                    if(animation==1||animation==3)alpha=Math.min(alpha,elapsed/(float)fadeUs);
+                    if((animation==2||animation==3)&&lengthUs>0)alpha=Math.min(alpha,(lengthUs-elapsed)/(float)fadeUs);
+                }
+                return new OverlaySettings.Builder().setOverlayFrameAnchor(0f,0f).setBackgroundFrameAnchor(x,y).setAlphaScale(Math.max(0f,alpha)).build();
             }
         };
         return new Effects(java.util.Collections.emptyList(),java.util.Collections.singletonList(new OverlayEffect(ImmutableList.of(overlay))));
