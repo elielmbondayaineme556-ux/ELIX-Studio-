@@ -12,6 +12,7 @@ import androidx.media3.common.MediaItem;
 import androidx.media3.transformer.*;
 import androidx.media3.effect.OverlayEffect;
 import androidx.media3.effect.TextOverlay;
+import androidx.media3.effect.OverlaySettings;
 import android.text.SpannableString;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.RelativeSizeSpan;
@@ -113,7 +114,7 @@ public class MainActivity extends Activity {
     private TextView audioLabel;
     private EditText titleOverlay;
     private TextView titlePreview;
-    private Spinner titleColor, titleSize;
+    private Spinner titleColor, titleSize, titlePosition;
     private final int[] titleColors={Color.WHITE,Color.YELLOW,Color.CYAN,Color.RED,Color.BLACK};
     private final float[] titleSizes={0.8f,1.2f,1.6f,2.0f};
     private File resultat;
@@ -174,8 +175,9 @@ public class MainActivity extends Activity {
         titleOverlay.setSingleLine(true);
         titleColor=spinner(new String[]{"Blanc","Jaune","Cyan","Rouge","Noir"});
         titleSize=spinner(new String[]{"Petit","Normal","Grand","Très grand"});titleSize.setSelection(1);
+        titlePosition=spinner(new String[]{"Centre","Haut","Bas","Haut gauche","Haut droite","Bas gauche","Bas droite"});
         titlePreview=label("Aucun titre");
-        button("Aperçu du titre").setOnClickListener(v->{String t=titleOverlay.getText().toString().trim();titlePreview.setText(t.isEmpty()?"Aucun titre":t);titlePreview.setTextColor(titleColors[titleColor.getSelectedItemPosition()]);titlePreview.setTextSize(18*titleSizes[titleSize.getSelectedItemPosition()]);titlePreview.setBackgroundColor(0xff333333);});
+        button("Aperçu du titre").setOnClickListener(v->{String t=titleOverlay.getText().toString().trim();titlePreview.setText(t.isEmpty()?"Aucun titre":t);titlePreview.setTextColor(titleColors[titleColor.getSelectedItemPosition()]);titlePreview.setTextSize(18*titleSizes[titleSize.getSelectedItemPosition()]);titlePreview.setBackgroundColor(0xff333333);int pos=titlePosition.getSelectedItemPosition();titlePreview.setGravity((pos==1||pos==3||pos==4?android.view.Gravity.TOP:pos>=2?android.view.Gravity.BOTTOM:android.view.Gravity.CENTER_VERTICAL)|(pos==3||pos==5?android.view.Gravity.LEFT:pos==4||pos==6?android.view.Gravity.RIGHT:android.view.Gravity.CENTER_HORIZONTAL));});
         button("Retirer le titre").setOnClickListener(v->{if(busy)return;titleOverlay.setText("");titlePreview.setText("Aucun titre");});
         button("Exporter le montage").setOnClickListener(v->couper());
         label("Monde animé — paysages procéduraux");
@@ -209,7 +211,11 @@ public class MainActivity extends Activity {
         styled.setSpan(new ForegroundColorSpan(titleColors[titleColor.getSelectedItemPosition()]),0,text.length(),0);
         styled.setSpan(new BackgroundColorSpan(0x99000000),0,text.length(),0);
         styled.setSpan(new RelativeSizeSpan(titleSizes[titleSize.getSelectedItemPosition()]),0,text.length(),0);
-        TextOverlay overlay=TextOverlay.createStaticTextOverlay(styled);
+        int pos=titlePosition.getSelectedItemPosition();
+        float x=pos==3||pos==5?-0.8f:pos==4||pos==6?0.8f:0f;
+        float y=pos==1||pos==3||pos==4?0.8f:pos==2||pos==5||pos==6?-0.8f:0f;
+        OverlaySettings settings=new OverlaySettings.Builder().setOverlayFrameAnchor(0f,0f).setBackgroundFrameAnchor(x,y).build();
+        TextOverlay overlay=TextOverlay.createStaticTextOverlay(styled,settings);
         return new Effects(java.util.Collections.emptyList(),java.util.Collections.singletonList(new OverlayEffect(ImmutableList.of(overlay))));
     }
     private void exportComposition(){
