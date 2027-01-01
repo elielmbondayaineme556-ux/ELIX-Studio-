@@ -96,6 +96,8 @@ public class MainActivity extends Activity {
     }
     private SceneView scene;
     private Uri source;
+    private Uri audioSource;
+    private TextView audioLabel;
     private File resultat;
     private Transformer transformer;
     private boolean busy;
@@ -144,6 +146,10 @@ public class MainActivity extends Activity {
         button("Avancer de 1 seconde").setOnClickListener(v->seekBy(1000));
         button("Lecture / pause").setOnClickListener(v->{previewSelection=false;if(video.isPlaying())video.pause();else if(duration>0)video.start();});
         muet=new CheckBox(this);muet.setText("Retirer le son");muet.setTextColor(Color.WHITE);page.addView(muet);
+        label("Piste audio indépendante");
+        audioLabel=label("Aucun fichier audio");
+        button("Importer une piste audio").setOnClickListener(v->{if(busy)return;Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("audio/*");startActivityForResult(i,3);});
+        button("Retirer la piste audio").setOnClickListener(v->{if(busy)return;audioSource=null;audioLabel.setText("Aucun fichier audio");if(projectTimeline!=null)projectTimeline.invalidate();});
         button("Exporter le montage").setOnClickListener(v->couper());
         label("Monde animé — paysages procéduraux");
         theme=spinner(new String[]{"Prairie","Coucher de soleil","Nuit"});
@@ -171,7 +177,18 @@ public class MainActivity extends Activity {
     private int readDuration(Uri uri)throws IOException{MediaMetadataRetriever retriever=new MediaMetadataRetriever();try{retriever.setDataSource(this,uri);String value=retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);if(value==null)throw new IOException("Durée inconnue");return Integer.parseInt(value);}catch(RuntimeException e){throw new IOException("Impossible de lire la durée du clip",e);}finally{try{retriever.release();}catch(RuntimeException ignored){}}}
     private void exportComposition(){
         try{applyTextTrimToSelectedClip();saveCurrentClipRange();List<EditedMediaItem> items=new ArrayList<>();for(int i=0;i<clips.size();i++){Uri uri=clips.get(i);int clipDuration=clipDurations.get(i);if(clipDuration<=0)clipDuration=readDuration(uri);int start=Math.max(0,Math.min(clipStarts.get(i),clipDuration));int end=clipEnds.get(i)>start?Math.min(clipEnds.get(i),clipDuration):clipDuration;if(end<=start)throw new IllegalArgumentException("Plage invalide pour le clip "+(i+1));MediaItem media=new MediaItem.Builder().setUri(uri).setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder().setStartPositionMs(start).setEndPositionMs(end).build()).build();items.add(new EditedMediaItem.Builder(media).setRemoveAudio(muet.isChecked()).build());}
-            EditedMediaItemSequence sequence=EditedMediaItemSequence.withAudioAndVideoFrom(items);Composition composition=new Composition.Builder(sequence).build();
+            EditedMediaItemSequence sequence=EditedMediaItemSequence.withAudioAndVideoFrom(items);
+            Composition composition;
+            if(audioSource!=null){
+                long total=0;
+                for(int i=0;i<clips.size();i++){int d=clipDurations.get(i);if(d<=0)d=readDuration(clips.get(i));int a=clipStarts.get(i),b=clipEnds.get(i);total+=Math.max(0,(b>a?Math.min(b,d):d)-a);}
+                int audioDuration=readDuration(audioSource);
+                if(total<=0||audioDuration<=0)throw new IllegalArgumentException("Durée audio ou vidéo invalide");
+                MediaItem audio=new MediaItem.Builder().setUri(audioSource).setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder().setEndPositionMs(Math.min(total,audioDuration)).build()).build();
+                EditedMediaItem audioItem=new EditedMediaItem.Builder(audio).setRemoveVideo(true).build();
+                EditedMediaItemSequence audioSequence=new EditedMediaItemSequence.Builder(java.util.Collections.singletonList(audioItem)).build();
+                composition=new Composition.Builder(sequence,audioSequence).build();
+            }else{composition=new Composition.Builder(sequence).build();}
             resultat=new File(getCacheDir(),"montage_multi_"+System.currentTimeMillis()+".mp4");busy=true;previewSelection=false;video.pause();status.setText("Assemblage de "+clips.size()+" clips en cours…");
             transformer=new Transformer.Builder(this).addListener(new Transformer.Listener(){
                 @Override public void onCompleted(Composition c,ExportResult r){busy=false;transformer=null;save();}
@@ -189,7 +206,7 @@ public class MainActivity extends Activity {
     private void updateMarks(){previewSelection=false;saveCurrentClipRange();if(projectTimeline!=null)projectTimeline.invalidate();range.invalidate();debut.setText(""+(inMs/1000));fin.setText(""+((outMs+999)/1000));status.setText("Sélection : "+(inMs/1000)+" à "+((outMs+999)/1000)+" s.");}
     private void couper(){
         if(busy)return;
-        if(clips.size()>1){exportComposition();return;}
+        if(clips.size()>1||audioSource!=null){exportComposition();return;}
         if(source==null||duration<=0){status.setText("Importe une vidéo lisible.");return;}
         try{
             long start=Long.parseLong(debut.getText().toString())*1000L,end=Math.min(Long.parseLong(fin.getText().toString())*1000L,duration);
@@ -216,7 +233,8 @@ public class MainActivity extends Activity {
     private void save(){if(resultat==null||!resultat.isFile()||resultat.length()==0){status.setText("Export vide.");return;}Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("video/mp4");i.putExtra(Intent.EXTRA_TITLE,"ELIX_video.mp4");startActivityForResult(i,2);}
     @Override protected void onActivityResult(int code,int ok,Intent data){
         super.onActivityResult(code,ok,data);
-        if(ok!=RESULT_OK||data==null||(code==1&&data.getData()==null&&data.getClipData()==null)||(code==2&&data.getData()==null)){if(code==2&&resultat!=null){resultat.delete();resultat=null;}return;}
+        if(ok!=RESULT_OK||data==null||(code==1&&data.getData()==null&&data.getClipData()==null)||((code==2||code==3)&&data.getData()==null)){if(code==2&&resultat!=null){resultat.delete();resultat=null;}return;}
+        if(code==3){if(busy)return;audioSource=data.getData();try{getContentResolver().takePersistableUriPermission(audioSource,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){}audioLabel.setText("Audio : "+audioSource.getLastPathSegment());if(projectTimeline!=null)projectTimeline.invalidate();status.setText("Piste audio ajoutée à l’export.");}
         if(code==1){previewSelection=false;clips.clear();clipStarts.clear();clipEnds.clear();clipDurations.clear();selectedClip=-1;android.content.ClipData picked=data.getClipData();try{if(picked!=null){for(int n=0;n<picked.getItemCount();n++){Uri u=picked.getItemAt(n).getUri();getContentResolver().takePersistableUriPermission(u,Intent.FLAG_GRANT_READ_URI_PERMISSION);if(!clips.contains(u)){clips.add(u);clipStarts.add(0);clipEnds.add(0);clipDurations.add(0);}}}else{Uri u=data.getData();getContentResolver().takePersistableUriPermission(u,Intent.FLAG_GRANT_READ_URI_PERMISSION);clips.add(u);clipStarts.add(0);clipEnds.add(0);clipDurations.add(0);}}catch(Exception ignored){}refreshClipList();if(!clips.isEmpty())selectClip(0);}
         if(code==2){File f=resultat;Uri dest=data.getData();status.setText("Enregistrement…");new Thread(()->{try(InputStream in=new FileInputStream(f);OutputStream out=getContentResolver().openOutputStream(dest)){if(out==null)throw new IOException("Destination inaccessible");byte[] buf=new byte[65536];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);f.delete();runOnUiThread(()->status.setText("Vidéo enregistrée."));}catch(Exception e){runOnUiThread(()->status.setText("Erreur : "+e.getMessage()));}}).start();}
     }
