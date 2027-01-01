@@ -121,6 +121,8 @@ public class MainActivity extends Activity {
     private EditText titleStart, titleLength;
     private Spinner titleAnimation, transitionType;
     private EditText transitionDuration;
+    private Spinner filterPreset;
+    private SeekBar brightness, contrast, saturation;
     private EditText titleFade;
     private final int[] titleColors={Color.WHITE,Color.YELLOW,Color.CYAN,Color.RED,Color.BLACK};
     private final float[] titleSizes={0.8f,1.2f,1.6f,2.0f};
@@ -190,6 +192,18 @@ public class MainActivity extends Activity {
         titlePreview=label("Aucun titre");
         button("Aperçu du titre").setOnClickListener(v->{String t=titleOverlay.getText().toString().trim();titlePreview.setText(t.isEmpty()?"Aucun titre":t);titlePreview.setTextColor(titleColors[titleColor.getSelectedItemPosition()]);titlePreview.setTextSize(18*titleSizes[titleSize.getSelectedItemPosition()]);titlePreview.setBackgroundColor(0xff333333);int pos=titlePosition.getSelectedItemPosition();titlePreview.setGravity((pos==1||pos==3||pos==4?android.view.Gravity.TOP:pos>=2?android.view.Gravity.BOTTOM:android.view.Gravity.CENTER_VERTICAL)|(pos==3||pos==5?android.view.Gravity.LEFT:pos==4||pos==6?android.view.Gravity.RIGHT:android.view.Gravity.CENTER_HORIZONTAL));});
         button("Retirer le titre").setOnClickListener(v->{if(busy)return;titleOverlay.setText("");titlePreview.setText("Aucun titre");});
+        label("Filtres vidéo — tout le montage");
+        filterPreset=spinner(new String[]{"Original","Cinéma","Noir et blanc","Couleurs vives","Chaud"});
+        label("Luminosité");brightness=new SeekBar(this);brightness.setMax(200);brightness.setProgress(100);page.addView(brightness);
+        label("Contraste");contrast=new SeekBar(this);contrast.setMax(200);contrast.setProgress(100);page.addView(contrast);
+        label("Saturation");saturation=new SeekBar(this);saturation.setMax(200);saturation.setProgress(100);page.addView(saturation);
+        filterPreset.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+            public void onNothingSelected(android.widget.AdapterView<?> p){}
+            public void onItemSelected(android.widget.AdapterView<?> p,View v,int n,long id){
+                int[] b={100,95,100,105,108}, c={100,120,115,110,105}, a={100,85,0,140,115};
+                brightness.setProgress(b[n]);contrast.setProgress(c[n]);saturation.setProgress(a[n]);
+            }
+        });
         label("Transitions vidéo");
         transitionType=spinner(new String[]{"Coupe directe","Fondu au noir entre les clips","Zoom vers le noir","Glissement horizontal"});
         transitionDuration=field("Durée du fondu en millisecondes");transitionDuration.setInputType(2);transitionDuration.setText("500");
@@ -258,9 +272,32 @@ public class MainActivity extends Activity {
         };
         return new Effects(java.util.Collections.emptyList(),java.util.Collections.singletonList(new OverlayEffect(ImmutableList.of(overlay))));
     }
+    // Snapshot global color controls at export time. Media3 uses column-major RGBA matrices.
+    private Effects withColorFilter(Effects base){
+        final float b=(brightness.getProgress()-100)/100f;
+        final float c=contrast.getProgress()/100f;
+        final float sat=saturation.getProgress()/100f;
+        if(b==0f&&c==1f&&sat==1f)return base;
+        final float offset=0.5f*(1f-c)+b;
+        final float[] matrix=new float[16];
+        float[] lum={0.2126f,0.7152f,0.0722f};
+        for(int col=0;col<3;col++){
+            for(int row=0;row<3;row++){
+                matrix[col*4+row]=c*((1f-sat)*lum[col]+(col==row?sat:0f));
+            }
+        }
+        matrix[12]=offset;matrix[13]=offset;matrix[14]=offset;matrix[15]=1f;
+        List<Effect> effects=new ArrayList<>();
+        effects.add(new RgbMatrix(){
+            @Override public float[] getMatrix(long timeUs,boolean useHdr){return matrix;}
+            @Override public boolean isNoOp(int width,int height){return false;}
+        });
+        effects.addAll(base.videoEffects);
+        return new Effects(base.audioProcessors,effects);
+    }
     // Fade the outgoing and incoming video frames to black without overlapping clips.
     private Effects montageEffects(long clipLengthMs, boolean fadeIn, boolean fadeOut){
-        Effects titles=titleEffects();
+        Effects titles=withColorFilter(titleEffects());
         if(transitionType.getSelectedItemPosition()==0||(!fadeIn&&!fadeOut))return titles;
         long ms;
         try{ms=Long.parseLong(transitionDuration.getText().toString().trim());}
@@ -341,7 +378,7 @@ public class MainActivity extends Activity {
             if(debut.getText().toString().equals(""+(inMs/1000)) && fin.getText().toString().equals(""+((outMs+999)/1000))){start=inMs;end=outMs;}
             if(start<0||end<=start)throw new IllegalArgumentException("Repères invalides");
             MediaItem item=new MediaItem.Builder().setUri(source).setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder().setStartPositionMs(start).setEndPositionMs(end).build()).build();
-            EditedMediaItem edit=new EditedMediaItem.Builder(item).setRemoveAudio(muet.isChecked()).setEffects(titleEffects()).build();
+            EditedMediaItem edit=new EditedMediaItem.Builder(item).setRemoveAudio(muet.isChecked()).setEffects(withColorFilter(titleEffects())).build();
             resultat=new File(getCacheDir(),"montage_"+System.currentTimeMillis()+".mp4");busy=true;status.setText("Export en cours…");video.pause();
             transformer=new Transformer.Builder(this).addListener(new Transformer.Listener(){
                 @Override public void onCompleted(Composition c,ExportResult r){busy=false;transformer=null;save();}
