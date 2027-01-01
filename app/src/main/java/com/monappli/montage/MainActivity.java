@@ -113,6 +113,9 @@ public class MainActivity extends Activity {
     private TextView audioLabel;
     private EditText titleOverlay;
     private TextView titlePreview;
+    private Spinner titleColor, titleSize;
+    private final int[] titleColors={Color.WHITE,Color.YELLOW,Color.CYAN,Color.RED,Color.BLACK};
+    private final float[] titleSizes={0.8f,1.2f,1.6f,2.0f};
     private File resultat;
     private Transformer transformer;
     private boolean busy;
@@ -169,8 +172,10 @@ public class MainActivity extends Activity {
         label("Piste de titres — texte sur toute la vidéo");
         titleOverlay=field("Saisir le titre à afficher");
         titleOverlay.setSingleLine(true);
+        titleColor=spinner(new String[]{"Blanc","Jaune","Cyan","Rouge","Noir"});
+        titleSize=spinner(new String[]{"Petit","Normal","Grand","Très grand"});titleSize.setSelection(1);
         titlePreview=label("Aucun titre");
-        button("Aperçu du titre").setOnClickListener(v->{String t=titleOverlay.getText().toString().trim();titlePreview.setText(t.isEmpty()?"Aucun titre":t);});
+        button("Aperçu du titre").setOnClickListener(v->{String t=titleOverlay.getText().toString().trim();titlePreview.setText(t.isEmpty()?"Aucun titre":t);titlePreview.setTextColor(titleColors[titleColor.getSelectedItemPosition()]);titlePreview.setTextSize(18*titleSizes[titleSize.getSelectedItemPosition()]);titlePreview.setBackgroundColor(0xff333333);});
         button("Retirer le titre").setOnClickListener(v->{if(busy)return;titleOverlay.setText("");titlePreview.setText("Aucun titre");});
         button("Exporter le montage").setOnClickListener(v->couper());
         label("Monde animé — paysages procéduraux");
@@ -201,9 +206,9 @@ public class MainActivity extends Activity {
         String text=titleOverlay.getText().toString().trim();
         if(text.isEmpty())return new Effects(java.util.Collections.emptyList(),java.util.Collections.emptyList());
         SpannableString styled=new SpannableString(text);
-        styled.setSpan(new ForegroundColorSpan(Color.WHITE),0,text.length(),0);
+        styled.setSpan(new ForegroundColorSpan(titleColors[titleColor.getSelectedItemPosition()]),0,text.length(),0);
         styled.setSpan(new BackgroundColorSpan(0x99000000),0,text.length(),0);
-        styled.setSpan(new RelativeSizeSpan(1.2f),0,text.length(),0);
+        styled.setSpan(new RelativeSizeSpan(titleSizes[titleSize.getSelectedItemPosition()]),0,text.length(),0);
         TextOverlay overlay=TextOverlay.createStaticTextOverlay(styled);
         return new Effects(java.util.Collections.emptyList(),java.util.Collections.singletonList(new OverlayEffect(ImmutableList.of(overlay))));
     }
