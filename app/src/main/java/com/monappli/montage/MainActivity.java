@@ -11,6 +11,8 @@ import android.widget.*;
 import androidx.media3.common.MediaItem;
 import androidx.media3.transformer.*;
 import androidx.media3.effect.OverlayEffect;
+import androidx.media3.effect.RgbMatrix;
+import androidx.media3.common.Effect;
 import androidx.media3.effect.TextOverlay;
 import androidx.media3.effect.OverlaySettings;
 import android.text.SpannableString;
@@ -116,7 +118,8 @@ public class MainActivity extends Activity {
     private TextView titlePreview;
     private Spinner titleColor, titleSize, titlePosition;
     private EditText titleStart, titleLength;
-    private Spinner titleAnimation;
+    private Spinner titleAnimation, transitionType;
+    private EditText transitionDuration;
     private EditText titleFade;
     private final int[] titleColors={Color.WHITE,Color.YELLOW,Color.CYAN,Color.RED,Color.BLACK};
     private final float[] titleSizes={0.8f,1.2f,1.6f,2.0f};
@@ -186,6 +189,9 @@ public class MainActivity extends Activity {
         titlePreview=label("Aucun titre");
         button("Aperçu du titre").setOnClickListener(v->{String t=titleOverlay.getText().toString().trim();titlePreview.setText(t.isEmpty()?"Aucun titre":t);titlePreview.setTextColor(titleColors[titleColor.getSelectedItemPosition()]);titlePreview.setTextSize(18*titleSizes[titleSize.getSelectedItemPosition()]);titlePreview.setBackgroundColor(0xff333333);int pos=titlePosition.getSelectedItemPosition();titlePreview.setGravity((pos==1||pos==3||pos==4?android.view.Gravity.TOP:pos>=2?android.view.Gravity.BOTTOM:android.view.Gravity.CENTER_VERTICAL)|(pos==3||pos==5?android.view.Gravity.LEFT:pos==4||pos==6?android.view.Gravity.RIGHT:android.view.Gravity.CENTER_HORIZONTAL));});
         button("Retirer le titre").setOnClickListener(v->{if(busy)return;titleOverlay.setText("");titlePreview.setText("Aucun titre");});
+        label("Transitions vidéo");
+        transitionType=spinner(new String[]{"Coupe directe","Fondu au noir entre les clips"});
+        transitionDuration=field("Durée du fondu en millisecondes");transitionDuration.setInputType(2);transitionDuration.setText("500");
         button("Exporter le montage").setOnClickListener(v->couper());
         label("Monde animé — paysages procéduraux");
         theme=spinner(new String[]{"Prairie","Coucher de soleil","Nuit"});
@@ -251,8 +257,31 @@ public class MainActivity extends Activity {
         };
         return new Effects(java.util.Collections.emptyList(),java.util.Collections.singletonList(new OverlayEffect(ImmutableList.of(overlay))));
     }
+    // Fade the outgoing and incoming video frames to black without overlapping clips.
+    private Effects montageEffects(long clipLengthMs, boolean fadeIn, boolean fadeOut){
+        Effects titles=titleEffects();
+        if(transitionType.getSelectedItemPosition()==0||(!fadeIn&&!fadeOut))return titles;
+        long ms;
+        try{ms=Long.parseLong(transitionDuration.getText().toString().trim());}
+        catch(NumberFormatException e){throw new IllegalArgumentException("Durée de transition invalide");}
+        if(ms<1||ms>60000)throw new IllegalArgumentException("Transition : 1 à 60000 ms");
+        final long lengthUs=clipLengthMs*1000L;
+        final long fadeUs=Math.min(ms*1000L,lengthUs/2);
+        if(fadeUs<=0)return titles;
+        RgbMatrix fade=new RgbMatrix(){
+            @Override public float[] getMatrix(long timeUs,boolean useHdr){
+                float a=1f;
+                if(fadeIn)a=Math.min(a,Math.max(0f,timeUs/(float)fadeUs));
+                if(fadeOut)a=Math.min(a,Math.max(0f,(lengthUs-timeUs)/(float)fadeUs));
+                return new float[]{a,0,0,0, 0,a,0,0, 0,0,a,0, 0,0,0,1};
+            }
+            @Override public boolean isNoOp(int width,int height){return false;}
+        };
+        List<Effect> effects=new ArrayList<>();effects.add(fade);effects.addAll(titles.videoEffects);
+        return new Effects(titles.audioProcessors,effects);
+    }
     private void exportComposition(){
-        try{applyTextTrimToSelectedClip();saveCurrentClipRange();List<EditedMediaItem> items=new ArrayList<>();for(int i=0;i<clips.size();i++){Uri uri=clips.get(i);int clipDuration=clipDurations.get(i);if(clipDuration<=0)clipDuration=readDuration(uri);int start=Math.max(0,Math.min(clipStarts.get(i),clipDuration));int end=clipEnds.get(i)>start?Math.min(clipEnds.get(i),clipDuration):clipDuration;if(end<=start)throw new IllegalArgumentException("Plage invalide pour le clip "+(i+1));MediaItem media=new MediaItem.Builder().setUri(uri).setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder().setStartPositionMs(start).setEndPositionMs(end).build()).build();items.add(new EditedMediaItem.Builder(media).setRemoveAudio(muet.isChecked()).setEffects(titleEffects()).build());}
+        try{applyTextTrimToSelectedClip();saveCurrentClipRange();List<EditedMediaItem> items=new ArrayList<>();for(int i=0;i<clips.size();i++){Uri uri=clips.get(i);int clipDuration=clipDurations.get(i);if(clipDuration<=0)clipDuration=readDuration(uri);int start=Math.max(0,Math.min(clipStarts.get(i),clipDuration));int end=clipEnds.get(i)>start?Math.min(clipEnds.get(i),clipDuration):clipDuration;if(end<=start)throw new IllegalArgumentException("Plage invalide pour le clip "+(i+1));MediaItem media=new MediaItem.Builder().setUri(uri).setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder().setStartPositionMs(start).setEndPositionMs(end).build()).build();items.add(new EditedMediaItem.Builder(media).setRemoveAudio(muet.isChecked()).setEffects(montageEffects(end-start,i>0,i<clips.size()-1)).build());}
             EditedMediaItemSequence sequence=EditedMediaItemSequence.withAudioAndVideoFrom(items);
             Composition composition;
             if(audioSource!=null){
