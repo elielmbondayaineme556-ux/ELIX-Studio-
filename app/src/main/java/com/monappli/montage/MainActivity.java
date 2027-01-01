@@ -33,6 +33,31 @@ public class MainActivity extends Activity {
     private ArrayAdapter<String> clipAdapter;
     private ListView clipList;
     private int selectedClip=-1;
+    private ProjectTimeline projectTimeline;
+    private class ProjectTimeline extends View {
+        private final android.graphics.Paint p=new android.graphics.Paint(1);
+        ProjectTimeline(){super(MainActivity.this);setContentDescription("Vue de la piste vidéo du projet");}
+        private long length(int i){int end=clipEnds.get(i),start=clipStarts.get(i);return Math.max(1,(end>start?end:Math.max(1,clipDurations.get(i)))-start);}
+        @Override protected void onDraw(android.graphics.Canvas c){
+            float w=getWidth(),h=getHeight();p.setColor(0xff202838);c.drawRoundRect(0,0,w,h,dp(8),dp(8),p);
+            if(clips.isEmpty()){p.setColor(0xffaab4c8);p.setTextSize(dp(13));c.drawText("Aucun clip",dp(8),h/2,p);return;}
+            long total=0;for(int i=0;i<clips.size();i++)total+=length(i);
+            float x=0;for(int i=0;i<clips.size();i++){
+                float right=i==clips.size()-1?w:x+w*length(i)/(float)total;
+                p.setColor(i==selectedClip?0xff56c9ff:0xff426487);c.drawRect(x+1,dp(5),Math.max(x+1,right-1),h-dp(5),p);
+                if(right-x>dp(18)){p.setColor(0xffffffff);p.setTextSize(dp(13));c.drawText(""+(i+1),x+dp(4),h/2+dp(4),p);}x=right;
+            }
+        }
+        @Override public boolean onTouchEvent(android.view.MotionEvent e){
+            if(busy||clips.isEmpty())return false;
+            if(e.getActionMasked()==android.view.MotionEvent.ACTION_UP){
+                long total=0;for(int i=0;i<clips.size();i++)total+=length(i);
+                float x=0;for(int i=0;i<clips.size();i++){x+=getWidth()*length(i)/(float)total;if(e.getX()<=x||i==clips.size()-1){selectClip(i);break;}}
+                performClick();
+            }return true;
+        }
+        @Override public boolean performClick(){super.performClick();return true;}
+    }
     private class RangeView extends View {
         private final android.graphics.Paint paint=new android.graphics.Paint(1);
         RangeView(){super(MainActivity.this);setContentDescription("Plage de montage sélectionnée : glisser les repères de début et de fin");}
@@ -87,6 +112,8 @@ public class MainActivity extends Activity {
         label("ELIX Studio — prototype 0.24");
         label("Montage vidéo");
         button("Importer une ou plusieurs vidéos").setOnClickListener(v->{if(busy)return;Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("video/*");i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);startActivityForResult(i,1);});
+        label("Timeline — piste vidéo");
+        projectTimeline=new ProjectTimeline();page.addView(projectTimeline,new LinearLayout.LayoutParams(-1,dp(52)));
         label("Clips du projet — touche un clip pour le prévisualiser");
         clipList=new ListView(this);clipAdapter=new ArrayAdapter<String>(this,android.R.layout.simple_list_item_activated_1,new ArrayList<>());clipList.setAdapter(clipAdapter);page.addView(clipList,new LinearLayout.LayoutParams(-1,dp(120)));
         clipList.setOnItemClickListener((parent,view,index,id)->selectClip(index));
@@ -104,7 +131,7 @@ public class MainActivity extends Activity {
             public void onStopTrackingTouch(SeekBar s){video.seekTo(s.getProgress());dragging=false;}
             public void onProgressChanged(SeekBar s,int p,boolean user){if(user)position.setText("Position : "+(p/1000)+" s");}
         });
-        video.setOnPreparedListener(p->{duration=p.getDuration();if(selectedClip>=0&&selectedClip<clips.size()){clipDurations.set(selectedClip,duration);inMs=Math.max(0,Math.min(clipStarts.get(selectedClip),duration));int savedEnd=clipEnds.get(selectedClip);outMs=savedEnd>inMs?Math.min(savedEnd,duration):duration;}else{inMs=0;outMs=duration;}debut.setText(""+(inMs/1000));fin.setText(""+((outMs+999)/1000));seek.setMax(Math.max(1,duration));range.invalidate();});
+        video.setOnPreparedListener(p->{duration=p.getDuration();if(selectedClip>=0&&selectedClip<clips.size()){clipDurations.set(selectedClip,duration);inMs=Math.max(0,Math.min(clipStarts.get(selectedClip),duration));int savedEnd=clipEnds.get(selectedClip);outMs=savedEnd>inMs?Math.min(savedEnd,duration):duration;}else{inMs=0;outMs=duration;}debut.setText(""+(inMs/1000));fin.setText(""+((outMs+999)/1000));seek.setMax(Math.max(1,duration));range.invalidate();if(projectTimeline!=null)projectTimeline.invalidate();});
         video.setOnErrorListener((p,what,extra)->{status.setText("Lecture impossible pour ce format vidéo.");return true;});
         seek.post(new Runnable(){public void run(){if(isFinishing()||isDestroyed())return;if(!dragging&&duration>0){int p=video.getCurrentPosition();if(previewSelection&&p>=outMs){previewSelection=false;video.pause();video.seekTo(outMs);p=outMs;}seek.setProgress(p);position.setText("Position : "+(p/1000)+" / "+((duration+999)/1000)+" s");}seek.postDelayed(this,500);}});
         button("Marquer le début ici").setOnClickListener(v->{if(duration>0){inMs=video.getCurrentPosition();if(inMs>=outMs)outMs=duration;updateMarks();}});
@@ -128,7 +155,7 @@ public class MainActivity extends Activity {
         status=label("Prototype local, sans modèle vidéo entraîné.");
     }
     private void refreshClipList(){
-        if(clipAdapter==null)return;clipAdapter.clear();for(int i=0;i<clips.size();i++){String name=clips.get(i).getLastPathSegment();String trim=clipEnds.get(i)>clipStarts.get(i)?"  ["+(clipStarts.get(i)/1000)+"–"+((clipEnds.get(i)+999)/1000)+" s]":"  [clip entier]";clipAdapter.add((i+1)+". "+(name==null?"Vidéo":name)+trim+(i==selectedClip?"  • sélectionné":""));}clipAdapter.notifyDataSetChanged();
+        if(projectTimeline!=null)projectTimeline.invalidate();if(clipAdapter==null)return;clipAdapter.clear();for(int i=0;i<clips.size();i++){String name=clips.get(i).getLastPathSegment();String trim=clipEnds.get(i)>clipStarts.get(i)?"  ["+(clipStarts.get(i)/1000)+"–"+((clipEnds.get(i)+999)/1000)+" s]":"  [clip entier]";clipAdapter.add((i+1)+". "+(name==null?"Vidéo":name)+trim+(i==selectedClip?"  • sélectionné":""));}clipAdapter.notifyDataSetChanged();
     }
     private void selectClip(int index){
         if(index<0||index>=clips.size()||busy)return;saveCurrentClipRange();selectedClip=index;source=clips.get(index);previewSelection=false;duration=0;inMs=clipStarts.get(index);outMs=clipEnds.get(index);range.invalidate();seek.setProgress(0);debut.setText(""+(inMs/1000));fin.setText(outMs>0?""+((outMs+999)/1000):"");refreshClipList();video.setVideoURI(source);video.start();status.setText("Clip "+(index+1)+" sélectionné : règle ses points de début et de fin.");
@@ -159,7 +186,7 @@ public class MainActivity extends Activity {
         video.seekTo(target);seek.setProgress(target);
         position.setText("Position : "+(target/1000.0)+" / "+(duration/1000.0)+" s");
     }
-    private void updateMarks(){previewSelection=false;saveCurrentClipRange();range.invalidate();debut.setText(""+(inMs/1000));fin.setText(""+((outMs+999)/1000));status.setText("Sélection : "+(inMs/1000)+" à "+((outMs+999)/1000)+" s.");}
+    private void updateMarks(){previewSelection=false;saveCurrentClipRange();if(projectTimeline!=null)projectTimeline.invalidate();range.invalidate();debut.setText(""+(inMs/1000));fin.setText(""+((outMs+999)/1000));status.setText("Sélection : "+(inMs/1000)+" à "+((outMs+999)/1000)+" s.");}
     private void couper(){
         if(busy)return;
         if(clips.size()>1){exportComposition();return;}
