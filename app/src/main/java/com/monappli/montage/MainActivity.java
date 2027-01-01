@@ -12,6 +12,7 @@ import androidx.media3.common.MediaItem;
 import androidx.media3.transformer.*;
 import androidx.media3.effect.OverlayEffect;
 import androidx.media3.effect.RgbMatrix;
+import androidx.media3.effect.MatrixTransformation;
 import androidx.media3.common.Effect;
 import androidx.media3.effect.TextOverlay;
 import androidx.media3.effect.OverlaySettings;
@@ -190,7 +191,7 @@ public class MainActivity extends Activity {
         button("Aperçu du titre").setOnClickListener(v->{String t=titleOverlay.getText().toString().trim();titlePreview.setText(t.isEmpty()?"Aucun titre":t);titlePreview.setTextColor(titleColors[titleColor.getSelectedItemPosition()]);titlePreview.setTextSize(18*titleSizes[titleSize.getSelectedItemPosition()]);titlePreview.setBackgroundColor(0xff333333);int pos=titlePosition.getSelectedItemPosition();titlePreview.setGravity((pos==1||pos==3||pos==4?android.view.Gravity.TOP:pos>=2?android.view.Gravity.BOTTOM:android.view.Gravity.CENTER_VERTICAL)|(pos==3||pos==5?android.view.Gravity.LEFT:pos==4||pos==6?android.view.Gravity.RIGHT:android.view.Gravity.CENTER_HORIZONTAL));});
         button("Retirer le titre").setOnClickListener(v->{if(busy)return;titleOverlay.setText("");titlePreview.setText("Aucun titre");});
         label("Transitions vidéo");
-        transitionType=spinner(new String[]{"Coupe directe","Fondu au noir entre les clips"});
+        transitionType=spinner(new String[]{"Coupe directe","Fondu au noir entre les clips","Zoom vers le noir","Glissement horizontal"});
         transitionDuration=field("Durée du fondu en millisecondes");transitionDuration.setInputType(2);transitionDuration.setText("500");
         button("Exporter le montage").setOnClickListener(v->couper());
         label("Monde animé — paysages procéduraux");
@@ -268,16 +269,38 @@ public class MainActivity extends Activity {
         final long lengthUs=clipLengthMs*1000L;
         final long fadeUs=Math.min(ms*1000L,lengthUs/2);
         if(fadeUs<=0)return titles;
-        RgbMatrix fade=new RgbMatrix(){
-            @Override public float[] getMatrix(long timeUs,boolean useHdr){
-                float a=1f;
-                if(fadeIn)a=Math.min(a,Math.max(0f,timeUs/(float)fadeUs));
-                if(fadeOut)a=Math.min(a,Math.max(0f,(lengthUs-timeUs)/(float)fadeUs));
-                return new float[]{a,0,0,0, 0,a,0,0, 0,0,a,0, 0,0,0,1};
-            }
-            @Override public boolean isNoOp(int width,int height){return false;}
-        };
-        List<Effect> effects=new ArrayList<>();effects.add(fade);effects.addAll(titles.videoEffects);
+        final int style=transitionType.getSelectedItemPosition();
+        List<Effect> effects=new ArrayList<>();
+        if(style==2||style==3){
+            effects.add(new MatrixTransformation(){
+                @Override public android.graphics.Matrix getMatrix(long timeUs){
+                    float progress=0f;
+                    if(fadeIn)progress=Math.max(progress,1f-Math.max(0f,timeUs/(float)fadeUs));
+                    if(fadeOut)progress=Math.max(progress,1f-Math.max(0f,(lengthUs-timeUs)/(float)fadeUs));
+                    progress=Math.min(1f,progress);
+                    android.graphics.Matrix m=new android.graphics.Matrix();
+                    if(style==2){float scale=1f+0.25f*progress;m.setScale(scale,scale);}
+                    else {float shift=0f;
+                        if(fadeIn)shift-=2f*Math.max(0f,1f-timeUs/(float)fadeUs);
+                        if(fadeOut)shift+=2f*Math.max(0f,1f-(lengthUs-timeUs)/(float)fadeUs);
+                        m.setTranslate(shift,0f);}
+                    return m;
+                }
+            });
+        }
+        if(style!=3){
+            RgbMatrix fade=new RgbMatrix(){
+                @Override public float[] getMatrix(long timeUs,boolean useHdr){
+                    float a=1f;
+                    if(fadeIn)a=Math.min(a,Math.max(0f,timeUs/(float)fadeUs));
+                    if(fadeOut)a=Math.min(a,Math.max(0f,(lengthUs-timeUs)/(float)fadeUs));
+                    return new float[]{a,0,0,0, 0,a,0,0, 0,0,a,0, 0,0,0,1};
+                }
+                @Override public boolean isNoOp(int width,int height){return false;}
+            };
+            effects.add(fade);
+        }
+        effects.addAll(titles.videoEffects);
         return new Effects(titles.audioProcessors,effects);
     }
     private void exportComposition(){
